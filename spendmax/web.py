@@ -1,96 +1,142 @@
-"""Local FastAPI app hosting the Plaid Link page.
+"""Local FastAPI app: the SpendMax UI and its JSON API.
 
 Run with `python -m spendmax.web`. It binds to 127.0.0.1 only and rejects
-requests whose Host or Origin isn't local, so other websites open in your
-browser can't drive it.
+requests whose Host isn't local, plus any state-changing request whose
+Origin isn't local, so other websites open in your browser can't drive it.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import os
 from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from spendmax import db, link
-from spendmax.config import load_config
-from spendmax.plaid_gateway import PlaidError, PlaidGateway
+from spendmax.errors import NotFound, UserError
+from spendmax.plaid_gateway import PlaidError
 
 log = logging.getLogger("spendmax.web")
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 STATIC_DIR = Path(__file__).parent / "static"
+PAGES = {"/": "budget.html", "/transactions": "transactions.html",
+         "/categories": "categories.html", "/link": "link.html"}
 
+
+# --- shared dependencies (used by the route modules) ---------------------
+
+def get_conn(request: Request) -> Iterator:
+    conn = db.connect(request.app.state.db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def get_gateway(request: Request):
+    return request.app.state.gateway
+
+
+def cross_site_reason(request: Request) -> str | None:
+    origin = request.headers.get("origin")
+    if origin is not None and urlparse(origin).hostname not in LOCAL_HOSTS:
+        return "cross-origin request refused"
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return "cross-site request refused"
+    return None
+
+
+# --- link routes ---------------------------------------------------------
 
 class ExchangeRequest(BaseModel):
     public_token: str = Field(min_length=1, max_length=200)
 
 
-def require_local_origin(request: Request) -> None:
-    """Block cross-site POSTs: browsers always send Origin on them."""
-    origin = request.headers.get("origin")
-    if origin is not None and urlparse(origin).hostname not in LOCAL_HOSTS:
-        raise HTTPException(status_code=403, detail="cross-origin request refused")
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        raise HTTPException(status_code=403, detail="cross-site request refused")
+link_router = APIRouter(prefix="/api")
 
+
+@link_router.post("/link-token")
+def link_token(gateway=Depends(get_gateway)) -> dict:
+    return {"link_token": gateway.create_link_token()}
+
+
+@link_router.post("/exchange")
+def exchange(body: ExchangeRequest, conn=Depends(get_conn), gateway=Depends(get_gateway)) -> dict:
+    item = link.save_item(conn, gateway, body.public_token)
+    return {"item": _item_json(item)}
+
+
+@link_router.get("/items")
+def items(conn=Depends(get_conn)) -> dict:
+    return {"items": [_item_json(i) for i in link.list_items(conn)]}
+
+
+def _item_json(item: link.LinkedItem) -> dict:
+    return {"id": item.id, "institution_name": item.institution_name, "accounts": item.account_names}
+
+
+# --- app -----------------------------------------------------------------
 
 def create_app(gateway, db_path: str | Path) -> FastAPI:
+    from spendmax.routes_budget import router as budget_router
+
     db.init_db(db_path).close()
 
     app = FastAPI(title="SpendMax", docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
+    app.state.gateway = gateway
+    app.state.db_path = db_path
 
-    def get_conn() -> Iterator:
-        conn = db.connect(db_path)
-        try:
-            yield conn
-        finally:
-            conn.close()
+    @app.middleware("http")
+    async def refuse_cross_site_writes(request: Request, call_next):
+        if request.method not in SAFE_METHODS and (reason := cross_site_reason(request)):
+            return JSONResponse({"detail": reason}, status_code=403)
+        return await call_next(request)
+
+    # Added last so it runs first: unknown Host headers never reach a route.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
 
     @app.exception_handler(PlaidError)
     def plaid_error(_: Request, err: PlaidError) -> JSONResponse:
         log.warning("%s", err)  # code, type and request_id only
         return JSONResponse({"error": err.code}, status_code=502)
 
-    @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+    @app.exception_handler(UserError)
+    def user_error(_: Request, err: UserError) -> JSONResponse:
+        return JSONResponse({"error": str(err)}, status_code=400)
 
-    @app.post("/api/link-token", dependencies=[Depends(require_local_origin)])
-    def link_token() -> dict:
-        return {"link_token": gateway.create_link_token()}
+    @app.exception_handler(NotFound)
+    def not_found(_: Request, err: NotFound) -> JSONResponse:
+        return JSONResponse({"error": f"not found: {err}"}, status_code=404)
 
-    @app.post("/api/exchange", dependencies=[Depends(require_local_origin)])
-    def exchange(body: ExchangeRequest, conn=Depends(get_conn)) -> dict:
-        item = link.save_item(conn, gateway, body.public_token)
-        return {"item": _item_json(item)}
-
-    @app.get("/api/items")
-    def items(conn=Depends(get_conn)) -> dict:
-        return {"items": [_item_json(i) for i in link.list_items(conn)]}
-
+    for path, filename in PAGES.items():
+        app.add_api_route(path, _page(filename), methods=["GET"], include_in_schema=False)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.include_router(link_router)
+    app.include_router(budget_router)
     return app
 
 
-def _item_json(item: link.LinkedItem) -> dict:
-    return {
-        "id": item.id,
-        "institution_name": item.institution_name,
-        "accounts": item.account_names,
-    }
+def _page(filename: str):
+    def serve() -> FileResponse:
+        return FileResponse(STATIC_DIR / filename)
+    return serve
 
 
 def main() -> None:
-    import os
-
     import uvicorn
+
+    from spendmax.config import load_config
+    from spendmax.plaid_gateway import PlaidGateway
 
     parser = argparse.ArgumentParser(description="Run the SpendMax local web UI.")
     parser.add_argument("--port", type=int, default=8000)
@@ -98,10 +144,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO)
     cfg = load_config()
-    app = create_app(
-        PlaidGateway.from_config(cfg),
-        os.environ.get("SPENDMAX_DB", db.DEFAULT_DB_PATH),
-    )
+    app = create_app(PlaidGateway.from_config(cfg), os.environ.get("SPENDMAX_DB", db.DEFAULT_DB_PATH))
     print(f"SpendMax ({cfg.plaid_env}) on http://127.0.0.1:{args.port}")
     uvicorn.run(app, host="127.0.0.1", port=args.port)
 

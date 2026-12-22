@@ -96,6 +96,26 @@ MIGRATIONS: list[str] = [
         CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date)
     ) STRICT;
     """,
+    # 2: budgeting — excluded categories (transfers), manual-vs-rule
+    # categorization, Plaid-category rules, key/value settings
+    """
+    ALTER TABLE categories ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0
+        CHECK (excluded IN (0, 1));
+    ALTER TABLE transactions ADD COLUMN category_manual INTEGER NOT NULL DEFAULT 0
+        CHECK (category_manual IN (0, 1));
+
+    -- plaid_category is a prefix: 'FOOD_AND_DRINK' matches every
+    -- FOOD_AND_DRINK_* detailed category; the longest matching prefix wins.
+    CREATE TABLE category_rules (
+        plaid_category TEXT PRIMARY KEY,
+        category_id    INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE
+    ) STRICT;
+
+    CREATE TABLE settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    ) STRICT;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -151,6 +171,22 @@ def migrate(conn: sqlite3.Connection) -> int:
                 conn.execute("ROLLBACK")
             raise
     return schema_version(conn)
+
+
+def get_setting(conn: sqlite3.Connection, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str | None) -> None:
+    if value is None:
+        conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+    else:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
 
 
 def init_db(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:

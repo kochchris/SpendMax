@@ -28,3 +28,7 @@ class FakeGateway:
         if self.fail_accounts:
             raise PlaidError("PRODUCT_NOT_READY", "ITEM_ERROR", "req-2")
         return "First Platypus Bank", list(self.accounts)
+
+    def sync_transactions(self, access_token: str, cursor):
+        from spendmax.plaid_gateway import SyncPage
+        return SyncPage([], [], [], list(self.accounts), "cursor-fake", False, "HISTORICAL_UPDATE_COMPLETE")

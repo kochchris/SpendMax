@@ -71,7 +71,7 @@ class SyncTests(unittest.TestCase):
     def test_modified_updates_but_keeps_user_category(self):
         self.run_sync(page(added=[txn("t1", 450)]))
         self.conn.execute("INSERT INTO categories (name) VALUES ('Coffee')")
-        self.conn.execute("UPDATE transactions SET category_id = 1")
+        self.conn.execute("UPDATE transactions SET category_id = 1, category_manual = 1")
         self.run_sync(page(modified=[txn("t1", 500)], cursor="c2"))
         self.assertEqual(tuple(self.rows()[0]), ("t1", 500, 0, 1))
 
@@ -83,7 +83,7 @@ class SyncTests(unittest.TestCase):
     def test_posted_inherits_category_from_pending(self):
         self.run_sync(page(added=[txn("p1", pending=True)]))
         self.conn.execute("INSERT INTO categories (name) VALUES ('Coffee')")
-        self.conn.execute("UPDATE transactions SET category_id = 1")
+        self.conn.execute("UPDATE transactions SET category_id = 1, category_manual = 1")
         self.run_sync(page(added=[txn("t1", pending_id="p1")], removed=["p1"], cursor="c2"))
         self.assertEqual(tuple(self.rows()[0]), ("t1", 450, 0, 1))
 

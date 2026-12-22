@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from spendmax import db
+from spendmax.categories import apply_rules
 from spendmax.db import transaction
 from spendmax.link import upsert_accounts
 from spendmax.plaid_gateway import AccountInfo, PlaidError, SyncPage, TransactionInfo
@@ -71,18 +72,20 @@ def fetch_updates(gateway: Gateway, access_token: str, cursor: str | None) -> _C
 UPSERT_TXN = """
 INSERT INTO transactions (
     account_id, plaid_transaction_id, date, name, merchant_name,
-    amount_cents, pending, plaid_category, category_id)
+    amount_cents, pending, plaid_category, category_id, category_manual)
 VALUES (
     (SELECT id FROM accounts WHERE plaid_account_id = :plaid_account_id),
     :plaid_transaction_id, :date, :name, :merchant_name,
     :amount_cents, :pending, :plaid_category,
     -- a posted transaction inherits the category you gave its pending version
-    (SELECT category_id FROM transactions WHERE plaid_transaction_id = :pending_transaction_id))
+    (SELECT category_id FROM transactions WHERE plaid_transaction_id = :pending_transaction_id),
+    COALESCE((SELECT category_manual FROM transactions
+              WHERE plaid_transaction_id = :pending_transaction_id), 0))
 ON CONFLICT (plaid_transaction_id) DO UPDATE SET
     account_id = excluded.account_id, date = excluded.date, name = excluded.name,
     merchant_name = excluded.merchant_name, amount_cents = excluded.amount_cents,
     pending = excluded.pending, plaid_category = excluded.plaid_category
-    -- category_id deliberately untouched: your categorization wins
+    -- category_id/category_manual untouched: your categorization wins
 """
 
 
@@ -123,6 +126,7 @@ def sync_all(conn: sqlite3.Connection, gateway: Gateway) -> list[SyncResult]:
         except (PlaidError, sqlite3.Error) as err:
             code = err.code if isinstance(err, PlaidError) else type(err).__name__
             results.append(SyncResult(item["institution_name"], error=code))
+    apply_rules(conn)
     return results
 
 

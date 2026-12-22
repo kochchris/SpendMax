@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpendMax: Budget</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js"></script>
+</head>
+<body>
+<main>
+  <div class="toolbar">
+    <h1 style="margin:0">Budget</h1>
+    <div id="switcher"></div>
+    <span class="spacer" style="flex:1"></span>
+    <button id="sync">Sync now</button>
+  </div>
+  <div id="setup"></div>
+  <div id="notice"></div>
+  <div class="stats" id="stats"></div>
+  <table>
+    <thead><tr><th>Category</th><th class="num">Assigned</th><th class="num">Activity</th><th class="num">Available</th></tr></thead>
+    <tbody id="lines"></tbody>
+  </table>
+
+  <h2>Budget start</h2>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Months before the start month are ignored. Starting funds are the cash you had on hand
+      when you started budgeting; they count toward "Ready to assign".</p>
+    <form id="startForm" class="row">
+      <label>Start month <input type="month" id="startMonth"></label>
+      <label>Starting funds $ <input class="money" id="startFunds" inputmode="decimal" placeholder="0.00"></label>
+      <button class="primary">Save</button>
+    </form>
+  </div>
+</main>
+
+<script>
+let month = currentMonthParam();
+
+async function load() {
+  setMonthParam(month);
+  document.getElementById("switcher").replaceChildren(monthSwitcher(month, (m) => { month = m; load(); }));
+  try {
+    const [b, cats] = await Promise.all([api(`/api/budget/${month}`), api("/api/categories")]);
+    renderSetup(cats.categories);
+    renderStats(b);
+    renderLines(b);
+  } catch (e) { toast(e.message, true); }
+}
+
+function renderSetup(categories) {
+  const box = document.getElementById("setup");
+  box.replaceChildren();
+  if (categories.length) return;
+  const btn = el("button", { className: "primary", textContent: "Create default categories" });
+  btn.onclick = async () => {
+    try { await api("/api/categories/seed", { method: "POST" }); toast("Default categories created"); load(); }
+    catch (e) { toast(e.message, true); }
+  };
+  box.append(el("div", { className: "notice" }, [
+    el("p", { textContent: "No categories yet. Start with a default set mapped to Plaid's categories (you can edit everything), or build your own on the Categories page.", style: "margin-top:0" }),
+    btn,
+  ]));
+}
+
+function renderStats(b) {
+  const stat = (label, cents, extra = "") => el("div", { className: `stat ${extra}` }, [
+    el("div", { className: "label", textContent: label }),
+    el("div", { className: `value ${extra === "hero" ? signClass(cents) : ""}`, textContent: money(cents) }),
+  ]);
+  const rta = b.ready_to_assign;
+  const hero = stat(rta === 0 ? "Ready to assign: every dollar has a job" : rta > 0 ? "Ready to assign" : "Over-assigned", rta, "hero");
+  document.getElementById("stats").replaceChildren(hero, stat("Income this month", b.income), stat("Assigned this month", b.assigned));
+
+  const notice = document.getElementById("notice");
+  notice.replaceChildren();
+  if (b.uncategorized_count) {
+    notice.append(el("div", { className: "notice" }, [
+      el("span", { textContent: `${b.uncategorized_count} uncategorized transaction${b.uncategorized_count > 1 ? "s" : ""} (${money(-b.uncategorized_cents)}) this month aren't in the budget yet. ` }),
+      el("a", { href: `/transactions?month=${month}&uncategorized=1`, textContent: "Categorize them →" }),
+    ]));
+  }
+}
+
+function renderLines(b) {
+  const body = document.getElementById("lines");
+  body.replaceChildren();
+  if (!b.lines.length) {
+    body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: "No expense categories." })]));
+    return;
+  }
+  let group;
+  for (const line of b.lines) {
+    if (line.group_name !== group) {
+      group = line.group_name;
+      body.append(el("tr", { className: "group" }, [el("td", { colSpan: 4, textContent: group || "Ungrouped" })]));
+    }
+    const input = el("input", { className: "money", value: moneyInput(line.assigned), placeholder: "0.00", inputMode: "decimal" });
+    input.dataset.saved = input.value;
+    const save = async () => {
+      if (input.value === input.dataset.saved) return;
+      try {
+        await api(`/api/allocations/${month}/${line.id}`, { method: "PUT", body: { amount: input.value || "0" } });
+        load();
+      } catch (e) { toast(e.message, true); input.value = input.dataset.saved; }
+    };
+    input.addEventListener("change", save);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+    body.append(el("tr", {}, [
+      el("td", { textContent: line.name }),
+      el("td", { className: "num" }, [input]),
+      el("td", { className: `num ${signClass(line.activity)}`, textContent: money(line.activity) }),
+      el("td", { className: `num ${line.available < 0 ? "neg" : ""}`, textContent: money(line.available) }),
+    ]));
+  }
+}
+
+async function loadStart() {
+  const s = await api("/api/settings/start");
+  document.getElementById("startMonth").value = s.start_month || "";
+  document.getElementById("startFunds").value = moneyInput(s.starting_funds_cents);
+}
+
+document.getElementById("startForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/settings/start", { method: "PUT", body: {
+      start_month: document.getElementById("startMonth").value || null,
+      starting_funds: document.getElementById("startFunds").value || "0",
+    }});
+    toast("Saved"); load();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("sync").addEventListener("click", async (e) => { await syncNow(e.target); load(); });
+document.addEventListener("DOMContentLoaded", () => { load(); loadStart().catch((e) => toast(e.message, true)); });
+</script>
+</body>
+</html>
