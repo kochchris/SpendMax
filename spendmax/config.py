@@ -54,7 +54,9 @@ def load_config(
 ) -> Config:
     """Build a Config, raising ConfigError naming any missing variables."""
     merged = parse_env_file(Path(env_file))
-    merged.update(os.environ if environ is None else environ)
+    source = os.environ if environ is None else environ
+    # An empty shell variable must not blank out a value set in .env.
+    merged.update({k: v for k, v in source.items() if v.strip()})
 
     missing = [name for name in REQUIRED if not merged.get(name, "").strip()]
     if missing:

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpendMax: link accounts</title>
+  <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; color: #1a1a1a; }
+    button { font: inherit; padding: .5rem 1rem; cursor: pointer; }
+    #status { min-height: 1.5em; color: #555; }
+    #status.error { color: #b00020; }
+    li { margin: .5rem 0; }
+    .accounts { color: #555; font-size: .9em; }
+  </style>
+</head>
+<body>
+  <h1>SpendMax</h1>
+  <p><button id="link">Link a bank account</button></p>
+  <p id="status"></p>
+  <h2>Linked institutions</h2>
+  <ul id="items"><li>Loading…</li></ul>
+
+<script>
+const statusEl = document.getElementById("status");
+const itemsEl = document.getElementById("items");
+
+function setStatus(text, isError = false) {
+  statusEl.textContent = text;
+  statusEl.className = isError ? "error" : "";
+}
+
+async function api(path, body) {
+  const opts = body === undefined
+    ? {}
+    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || data.detail || `HTTP ${res.status}`);
+  return data;
+}
+
+async function refreshItems() {
+  const { items } = await api("/api/items");
+  itemsEl.replaceChildren();
+  if (items.length === 0) {
+    const li = document.createElement("li");
+    li.textContent = "None yet.";
+    itemsEl.append(li);
+  }
+  for (const item of items) {
+    const li = document.createElement("li");
+    li.textContent = item.institution_name || "Unknown institution";
+    const accts = document.createElement("div");
+    accts.className = "accounts";
+    accts.textContent = item.accounts.join(" · ") || "No accounts";
+    li.append(accts);
+    itemsEl.append(li);
+  }
+}
+
+document.getElementById("link").addEventListener("click", async () => {
+  try {
+    setStatus("Starting Plaid Link…");
+    const { link_token } = await api("/api/link-token", {});
+    const handler = Plaid.create({
+      token: link_token,
+      onSuccess: async (public_token) => {
+        try {
+          setStatus("Saving…");
+          const { item } = await api("/api/exchange", { public_token });
+          setStatus(`Linked ${item.institution_name || "institution"} (${item.accounts.length} accounts).`);
+          await refreshItems();
+        } catch (e) { setStatus(`Saving failed: ${e.message}`, true); }
+      },
+      onExit: (err) => setStatus(err ? `Link exited: ${err.error_code}` : ""),
+    });
+    handler.open();
+  } catch (e) { setStatus(`Could not start Link: ${e.message}`, true); }
+});
+
+refreshItems().catch((e) => setStatus(`Could not load items: ${e.message}`, true));
+</script>
+</body>
+</html>

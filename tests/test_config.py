@@ -53,6 +53,11 @@ class LoadConfigTests(unittest.TestCase):
         self.assertEqual(cfg.plaid_secret, "env-secret")
         self.assertEqual(cfg.plaid_client_id, "file-id")
 
+    def test_empty_environment_value_does_not_override_file(self):
+        path = self.write_env("PLAID_CLIENT_ID=file-id\nPLAID_SECRET=file-secret\n")
+        cfg = load_config({"PLAID_SECRET": ""}, env_file=path)
+        self.assertEqual(cfg.plaid_secret, "file-secret")
+
     def test_secrets_not_in_repr(self):
         cfg = load_config(FAKE, env_file=self.no_file)
         self.assertNotIn("fake-secret", repr(cfg))
