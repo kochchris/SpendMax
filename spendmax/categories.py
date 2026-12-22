@@ -125,10 +125,19 @@ def apply_rules(conn) -> None:
     )
 
 
+# Plaid's fixed top-level personal_finance_category values.
+PLAID_PRIMARY_CATEGORIES = (
+    "BANK_FEES", "ENTERTAINMENT", "FOOD_AND_DRINK", "GENERAL_MERCHANDISE", "GENERAL_SERVICES",
+    "GOVERNMENT_AND_NON_PROFIT", "HOME_IMPROVEMENT", "INCOME", "LOAN_PAYMENTS", "MEDICAL",
+    "PERSONAL_CARE", "RENT_AND_UTILITIES", "TRANSFER_IN", "TRANSFER_OUT", "TRANSPORTATION", "TRAVEL",
+)
+
+
 def known_plaid_categories(conn) -> list[str]:
-    return [r[0] for r in conn.execute(
-        "SELECT DISTINCT plaid_category FROM transactions WHERE plaid_category IS NOT NULL ORDER BY 1"
-    )]
+    """Plaid's top-level categories plus every detailed one seen in your data."""
+    seen = {r[0] for r in conn.execute(
+        "SELECT DISTINCT plaid_category FROM transactions WHERE plaid_category IS NOT NULL")}
+    return sorted(seen | set(PLAID_PRIMARY_CATEGORIES))
 
 
 # --- categorizing transactions ------------------------------------------

@@ -30,7 +30,8 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 STATIC_DIR = Path(__file__).parent / "static"
 PAGES = {"/": "budget.html", "/transactions": "transactions.html",
-         "/categories": "categories.html", "/link": "link.html"}
+         "/categories": "categories.html", "/cards": "cards.html",
+         "/rewards": "rewards.html", "/link": "link.html"}
 
 
 # --- shared dependencies (used by the route modules) ---------------------
@@ -89,6 +90,7 @@ def _item_json(item: link.LinkedItem) -> dict:
 
 def create_app(gateway, db_path: str | Path) -> FastAPI:
     from spendmax.routes_budget import router as budget_router
+    from spendmax.routes_rewards import router as rewards_router
 
     db.init_db(db_path).close()
 
@@ -123,6 +125,7 @@ def create_app(gateway, db_path: str | Path) -> FastAPI:
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(link_router)
     app.include_router(budget_router)
+    app.include_router(rewards_router)
     return app
 
 

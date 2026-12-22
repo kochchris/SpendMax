@@ -3,7 +3,7 @@
 
 const NAV = [
   ["/", "Budget"], ["/transactions", "Transactions"], ["/categories", "Categories"],
-  ["/link", "Accounts"],
+  ["/cards", "Cards"], ["/rewards", "Rewards"], ["/link", "Accounts"],
 ];
 
 function renderNav() {

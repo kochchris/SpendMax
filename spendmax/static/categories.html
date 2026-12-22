@@ -101,10 +101,7 @@ function renderRules(rules, plaidCats) {
     };
     body.append(el("tr", {}, [el("td", {}, [el("code", { textContent: r.plaid_category })]), el("td", { textContent: r.category_name }), el("td", {}, [del])]));
   }
-  // Suggest both detailed categories and their primary prefixes.
-  const prefixes = new Set(plaidCats);
-  for (const p of plaidCats) for (const r of plaidCats) if (p !== r && p.startsWith(r + "_")) prefixes.add(r);
-  document.getElementById("plaidCats").replaceChildren(...[...prefixes].sort().map((p) => el("option", { value: p })));
+  document.getElementById("plaidCats").replaceChildren(...plaidCats.map((p) => el("option", { value: p })));
 }
 
 async function load() {
