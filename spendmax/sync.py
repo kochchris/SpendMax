@@ -123,9 +123,16 @@ def sync_all(conn: sqlite3.Connection, gateway: Gateway) -> list[SyncResult]:
     for item in items:
         try:
             results.append(sync_item(conn, gateway, item))
+            error = None
         except (PlaidError, sqlite3.Error) as err:
-            code = err.code if isinstance(err, PlaidError) else type(err).__name__
-            results.append(SyncResult(item["institution_name"], error=code))
+            error = err.code if isinstance(err, PlaidError) else type(err).__name__
+            results.append(SyncResult(item["institution_name"], error=error))
+        conn.execute(
+            "UPDATE plaid_items SET last_sync_error = ?,"
+            " last_synced_at = CASE WHEN ? IS NULL THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') ELSE last_synced_at END"
+            " WHERE id = ?",
+            (error, error, item["id"]),
+        )
     apply_rules(conn)
     return results
 
@@ -145,7 +152,8 @@ def main() -> None:
     for r in results:
         name = r.institution_name or "Unknown institution"
         if r.error:
-            print(f"{name}: FAILED ({r.error})")
+            hint = " (reconnect it on the Accounts page)" if r.error == "ITEM_LOGIN_REQUIRED" else ""
+            print(f"{name}: FAILED ({r.error}){hint}")
             continue
         print(f"{name}: +{r.added} added, ~{r.modified} modified, -{r.removed} removed [{r.update_status}]")
         if r.update_status == "NOT_READY":

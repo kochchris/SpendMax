@@ -116,6 +116,11 @@ MIGRATIONS: list[str] = [
         value TEXT NOT NULL
     ) STRICT;
     """,
+    # 3: per-Item sync status (UTC timestamps, Plaid error code of last failure)
+    """
+    ALTER TABLE plaid_items ADD COLUMN last_synced_at TEXT;
+    ALTER TABLE plaid_items ADD COLUMN last_sync_error TEXT;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

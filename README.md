@@ -1,0 +1,92 @@
+# SpendMax
+
+A personal, local-first app for zero-based budgeting and credit-card reward
+optimization, using your own bank data through [Plaid](https://plaid.com).
+Single user, runs only on your machine: SQLite for storage, a small FastAPI
+web UI on `127.0.0.1`.
+
+## Features
+
+- **Accounts:** link banks and cards with Plaid Link, sync transactions
+  incrementally, reconnect when a bank asks you to log in again, unlink.
+- **Budget:** zero-based. Income funds "Ready to assign", and you give every
+  dollar a job by assigning it to categories. Surpluses and overspending roll
+  forward month to month.
+- **Categories:** your own categories, plus rules that map Plaid's
+  categories to them. Pin any transaction by hand, and rules never override it.
+- **Cards and Rewards:** describe each card's earning rules (bonus
+  categories, caps, rotating quarters, point value), ask which card is best
+  for a purchase, and see each month what you earned vs. what you could have.
+
+## Setup
+
+Requires Python 3.12+.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env        # then fill in your Plaid client_id and Sandbox secret
+```
+
+Keys come from the Plaid Dashboard (Developers → Keys). Start with
+`PLAID_ENV=sandbox`.
+
+## Run
+
+```sh
+python -m spendmax               # starts the app and opens http://127.0.0.1:8000
+python -m spendmax --no-browser  # same, without opening a browser
+```
+
+In Sandbox, link a test bank with username `user_good`, password `pass_good`.
+
+Command-line helpers:
+
+```sh
+python -m spendmax.sandbox_link  # link Plaid's test bank without a browser (sandbox only)
+python -m spendmax.sync          # pull new transactions for every linked bank
+python -m spendmax.db            # create or upgrade the database, print its schema version
+```
+
+`SPENDMAX_DB=/path/to/file.db` picks a different database file.
+
+## Test
+
+```sh
+python -m unittest
+```
+
+The tests use in-memory or temporary databases and a fake Plaid client. They
+never touch your real database or the network.
+
+## Security
+
+- Plaid keys live only in `.env`. Access tokens live only in the local SQLite
+  database. Both are gitignored, and neither is ever logged or sent to the
+  browser.
+- Account numbers and masks are never stored.
+- The web app listens on `127.0.0.1` only. It rejects other `Host` headers,
+  and rejects any state-changing request from another website (`Origin`
+  checks), so pages open in your browser can't drive it.
+- Plaid errors are reduced to their code, type and request ID before they
+  are logged.
+
+## Layout
+
+```
+spendmax/
+  config.py         .env / environment loading
+  db.py             SQLite connection, migrations, settings
+  money.py          exact decimal <-> integer cents
+  plaid_gateway.py  the only module that talks to Plaid
+  link.py           linking, reconnecting and removing Items
+  sync.py           /transactions/sync into SQLite
+  categories.py     categories, Plaid-category rules, categorization
+  budget.py         zero-based budget math
+  rewards.py        reward engine, best card, monthly report
+  web.py            FastAPI app, security middleware, link routes
+  routes_*.py       JSON API for budget and rewards
+  static/           the pages (plain HTML + JS, no build step)
+tests/
+```

@@ -42,16 +42,32 @@ async function load() {
   setMonthParam(month);
   document.getElementById("switcher").replaceChildren(monthSwitcher(month, (m) => { month = m; load(); }));
   try {
-    const [b, cats] = await Promise.all([api(`/api/budget/${month}`), api("/api/categories")]);
-    renderSetup(cats.categories);
+    const [b, cats, items] = await Promise.all([api(`/api/budget/${month}`), api("/api/categories"), api("/api/items")]);
+    renderSetup(cats.categories, items.items);
     renderStats(b);
+    renderItemProblems(items.items);
     renderLines(b);
   } catch (e) { toast(e.message, true); }
 }
 
-function renderSetup(categories) {
+function renderItemProblems(items) {
+  const broken = items.filter((i) => i.last_sync_error);
+  if (!broken.length) return;
+  document.getElementById("notice").prepend(el("div", { className: "notice" }, [
+    el("span", { textContent: `Sync problem with ${broken.map((i) => i.institution_name || "an institution").join(", ")}. ` }),
+    el("a", { href: "/link", textContent: "Fix on the Accounts page →" }),
+  ]));
+}
+
+function renderSetup(categories, items) {
   const box = document.getElementById("setup");
   box.replaceChildren();
+  if (!items.length) {
+    box.append(el("div", { className: "notice" }, [
+      el("span", { textContent: "Welcome! Start by linking a bank account. " }),
+      el("a", { href: "/link", textContent: "Go to Accounts →" }),
+    ]));
+  }
   if (categories.length) return;
   const btn = el("button", { className: "primary", textContent: "Create default categories" });
   btn.onclick = async () => {

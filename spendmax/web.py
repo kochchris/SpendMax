@@ -82,8 +82,20 @@ def items(conn=Depends(get_conn)) -> dict:
     return {"items": [_item_json(i) for i in link.list_items(conn)]}
 
 
+@link_router.post("/items/{item_id}/link-token")
+def update_link_token(item_id: int, conn=Depends(get_conn), gateway=Depends(get_gateway)) -> dict:
+    return {"link_token": link.update_mode_token(conn, gateway, item_id)}
+
+
+@link_router.delete("/items/{item_id}")
+def delete_item(item_id: int, conn=Depends(get_conn), gateway=Depends(get_gateway)) -> dict:
+    link.remove_item(conn, gateway, item_id)
+    return {"ok": True}
+
+
 def _item_json(item: link.LinkedItem) -> dict:
-    return {"id": item.id, "institution_name": item.institution_name, "accounts": item.account_names}
+    return {"id": item.id, "institution_name": item.institution_name, "accounts": item.account_names,
+            "last_synced_at": item.last_synced_at, "last_sync_error": item.last_sync_error}
 
 
 # --- app -----------------------------------------------------------------

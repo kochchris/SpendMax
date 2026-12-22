@@ -15,8 +15,13 @@ class FakeGateway:
         self.fail_accounts = fail_accounts
         self.exchanged: list[str] = []
 
-    def create_link_token(self) -> str:
-        return "link-sandbox-fake"
+    def create_link_token(self, access_token=None) -> str:
+        return "link-sandbox-update-fake" if access_token else "link-sandbox-fake"
+
+    def remove_item(self, access_token: str) -> None:
+        self.removed = getattr(self, "removed", []) + [access_token]
+        if getattr(self, "remove_error", None):
+            raise PlaidError(self.remove_error)
 
     def exchange_public_token(self, public_token: str):
         if public_token == "bad":

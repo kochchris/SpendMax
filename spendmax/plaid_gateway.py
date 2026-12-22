@@ -132,16 +132,23 @@ class PlaidGateway:
         except ApiError as err:
             raise PlaidError.from_api_error(err) from None
 
-    def create_link_token(self) -> str:
-        resp = self._call(
-            self._client.link.create_token,
-            client_name=CLIENT_NAME,
-            language="en",
-            country_codes=COUNTRY_CODES,
-            user={"client_user_id": CLIENT_USER_ID},
-            products=PRODUCTS,
-        )
-        return resp.link_token
+    def create_link_token(self, access_token: str | None = None) -> str:
+        """A Link token for a new Item, or for update mode (re-login) on an existing one."""
+        kwargs = {
+            "client_name": CLIENT_NAME,
+            "language": "en",
+            "country_codes": COUNTRY_CODES,
+            "user": {"client_user_id": CLIENT_USER_ID},
+        }
+        if access_token:
+            kwargs["access_token"] = access_token  # update mode: no products
+        else:
+            kwargs["products"] = PRODUCTS
+        return self._call(self._client.link.create_token, **kwargs).link_token
+
+    def remove_item(self, access_token: str) -> None:
+        """Revoke the access token at Plaid (also ends per-Item billing)."""
+        self._call(self._client.item.remove, access_token=access_token)
 
     def exchange_public_token(self, public_token: str) -> tuple[str, str]:
         """Returns (access_token, plaid_item_id)."""

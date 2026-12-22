@@ -20,6 +20,59 @@
 </main>
 
 <script>
+const syncButton = document.getElementById("sync");
+
+function ago(iso) {
+  if (!iso) return "never synced";
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (mins < 1) return "synced just now";
+  if (mins < 60) return `synced ${mins} min ago`;
+  if (mins < 48 * 60) return `synced ${Math.round(mins / 60)} h ago`;
+  return `synced ${Math.round(mins / 1440)} days ago`;
+}
+
+// Open Plaid Link with a token; onSuccess runs after a completed flow.
+function openLink(link_token, onSuccess) {
+  Plaid.create({
+    token: link_token,
+    onSuccess,
+    onExit: (err) => { if (err) toast(`Link exited: ${err.error_code}`, true); },
+  }).open();
+}
+
+async function linkNew() {
+  try {
+    const { link_token } = await api("/api/link-token", { method: "POST", body: {} });
+    openLink(link_token, async (public_token) => {
+      try {
+        const { item } = await api("/api/exchange", { method: "POST", body: { public_token } });
+        toast(`Linked ${item.institution_name || "institution"}. Syncing…`);
+        await syncNow(syncButton);
+        await refreshItems();
+      } catch (e) { toast(`Saving failed: ${e.message}`, true); }
+    });
+  } catch (e) { toast(`Could not start Link: ${e.message}`, true); }
+}
+
+async function reconnect(item) {
+  try {
+    const { link_token } = await api(`/api/items/${item.id}/link-token`, { method: "POST", body: {} });
+    openLink(link_token, async () => {
+      toast("Reconnected. Syncing…");
+      await syncNow(syncButton);
+      await refreshItems();
+    });
+  } catch (e) { toast(`Could not start reconnect: ${e.message}`, true); }
+}
+
+async function removeItem(item) {
+  const name = item.institution_name || "this institution";
+  if (!confirm(`Unlink ${name}? Its accounts and transactions are deleted from SpendMax and access is revoked at Plaid.`)) return;
+  try { await api(`/api/items/${item.id}`, { method: "DELETE" }); toast(`Unlinked ${name}`); }
+  catch (e) { toast(e.message, true); }
+  await refreshItems();
+}
+
 async function refreshItems() {
   const { items } = await api("/api/items");
   const box = document.getElementById("items");
@@ -28,32 +81,25 @@ async function refreshItems() {
     box.append(el("div", { className: "notice", textContent: "No linked institutions yet. Click \u201cLink a bank account\u201d to connect one through Plaid." }));
   }
   for (const item of items) {
+    const status = el("span", {
+      className: item.last_sync_error ? "neg" : "muted",
+      textContent: item.last_sync_error ? `last sync failed: ${item.last_sync_error}` : ago(item.last_synced_at),
+    });
+    const actions = [];
+    if (item.last_sync_error) actions.push(el("button", { className: "primary", textContent: "Reconnect", onclick: () => reconnect(item) }));
+    actions.push(el("button", { textContent: "Unlink", onclick: () => removeItem(item) }));
     box.append(el("div", { className: "card" }, [
-      el("strong", { textContent: item.institution_name || "Unknown institution" }),
+      el("div", { className: "row" }, [
+        el("strong", { textContent: item.institution_name || "Unknown institution" }), status,
+        el("span", { style: "flex:1" }), ...actions,
+      ]),
       el("div", { className: "muted", textContent: item.accounts.join(" · ") || "No accounts" }),
     ]));
   }
 }
 
-document.getElementById("link").addEventListener("click", async () => {
-  try {
-    const { link_token } = await api("/api/link-token", { method: "POST", body: {} });
-    const handler = Plaid.create({
-      token: link_token,
-      onSuccess: async (public_token) => {
-        try {
-          const { item } = await api("/api/exchange", { method: "POST", body: { public_token } });
-          toast(`Linked ${item.institution_name || "institution"} (${item.accounts.length} accounts)`);
-          await refreshItems();
-        } catch (e) { toast(`Saving failed: ${e.message}`, true); }
-      },
-      onExit: (err) => { if (err) toast(`Link exited: ${err.error_code}`, true); },
-    });
-    handler.open();
-  } catch (e) { toast(`Could not start Link: ${e.message}`, true); }
-});
-
-document.getElementById("sync").addEventListener("click", (e) => syncNow(e.target));
+document.getElementById("link").addEventListener("click", linkNew);
+syncButton.addEventListener("click", async () => { await syncNow(syncButton); await refreshItems(); });
 document.addEventListener("DOMContentLoaded", () => refreshItems().catch((e) => toast(e.message, true)));
 </script>
 </body>
