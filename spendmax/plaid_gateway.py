@@ -112,14 +112,9 @@ class PlaidGateway:
         self._client = client
 
     @classmethod
-    def from_config(cls, cfg: Config, *, allow_production: bool = False) -> "PlaidGateway":
+    def from_config(cls, cfg: Config) -> "PlaidGateway":
         from plaid import Plaid, PlaidEnvironment
 
-        if cfg.plaid_env != "sandbox" and not allow_production:
-            raise SandboxOnlyError(
-                "SpendMax is sandbox-only until the sandbox flow is verified. "
-                "Set PLAID_ENV=sandbox."
-            )
         # The SDK defaults to PRODUCTION, so always pass the environment.
         env = PlaidEnvironment.SANDBOX if cfg.plaid_env == "sandbox" else PlaidEnvironment.PRODUCTION
         return cls(Plaid(environment=env, client_id=cfg.plaid_client_id, secret=cfg.plaid_secret))

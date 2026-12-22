@@ -8,7 +8,6 @@ same exchange-and-store code the web page uses.
 
 from __future__ import annotations
 
-import os
 
 from spendmax import db, link
 from spendmax.config import load_config
@@ -20,7 +19,7 @@ def main() -> None:
     if cfg.plaid_env != "sandbox":
         raise SandboxOnlyError("sandbox_link only runs with PLAID_ENV=sandbox")
     gateway = PlaidGateway.from_config(cfg)
-    conn = db.init_db(os.environ.get("SPENDMAX_DB", db.DEFAULT_DB_PATH))
+    conn = db.open_for("sandbox")
     try:
         item = link.save_item(conn, gateway, gateway.create_sandbox_public_token())
     finally:

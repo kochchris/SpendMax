@@ -51,6 +51,32 @@ python -m spendmax.db            # create or upgrade the database, print its sch
 
 `SPENDMAX_DB=/path/to/file.db` picks a different database file.
 
+## Going live (real accounts)
+
+1. In the Plaid Dashboard, request **Production** access for your app and
+   wait for approval.
+2. Put the **Production** secret in `.env` and set `PLAID_ENV=production`.
+   The client ID stays the same. Run `chmod 600 .env`.
+3. Run `python -m spendmax`. The nav shows a green **LIVE** badge, and data
+   goes to `spendmax-live.db`. Sandbox data stays in `spendmax.db`. Each
+   database is locked to its environment, so the two can never mix.
+4. Link your real banks and cards on the Accounts page. Plaid may need a
+   while to pull history. If sync says `NOT_READY`, sync again later.
+5. Back up regularly with `python -m spendmax.backup`. This writes
+   owner-only snapshots to `backups/` and keeps the newest 10. Backups
+   contain access tokens, so keep them out of shared or cloud-synced folders.
+
+Notes:
+- **Billing:** in Production, Plaid bills per linked bank (Item) for
+  Transactions. **Unlink** on the Accounts page revokes the Item at Plaid,
+  which ends its billing.
+- **Reconnect:** if a bank shows "last sync failed: ITEM_LOGIN_REQUIRED",
+  click Reconnect and log in again through Plaid.
+- **OAuth banks:** some large banks use an OAuth login. SpendMax doesn't
+  register an OAuth redirect URI. If such a bank fails to link, that's the
+  missing piece.
+- To go back to Sandbox, set `PLAID_ENV=sandbox` and the sandbox secret.
+
 ## Test
 
 ```sh
@@ -81,6 +107,7 @@ spendmax/
   money.py          exact decimal <-> integer cents
   plaid_gateway.py  the only module that talks to Plaid
   link.py           linking, reconnecting and removing Items
+  backup.py         owner-only database snapshots
   sync.py           /transactions/sync into SQLite
   categories.py     categories, Plaid-category rules, categorization
   budget.py         zero-based budget math

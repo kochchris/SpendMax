@@ -15,9 +15,13 @@ class FromConfigTests(unittest.TestCase):
         gw = PlaidGateway.from_config(SANDBOX)
         self.assertEqual(gw._client._client_wrapper.get_base_url(), "https://sandbox.plaid.com")
 
-    def test_production_refused_by_default(self):
-        with self.assertRaises(SandboxOnlyError):
-            PlaidGateway.from_config(PRODUCTION)
+    def test_sandbox_link_refuses_production(self):
+        from unittest import mock
+
+        from spendmax import sandbox_link
+        with mock.patch.object(sandbox_link, "load_config", return_value=PRODUCTION):
+            with self.assertRaises(SandboxOnlyError):
+                sandbox_link.main()
 
 
 class ErrorTests(unittest.TestCase):

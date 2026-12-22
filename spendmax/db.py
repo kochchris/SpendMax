@@ -19,6 +19,13 @@ import sqlite3
 from pathlib import Path
 
 DEFAULT_DB_PATH = "spendmax.db"
+# Sandbox and real data never share a file: tokens from one environment
+# are meaningless (and confusing) in the other.
+DEFAULT_DB_PATHS = {"sandbox": "spendmax.db", "production": "spendmax-live.db"}
+
+
+class EnvironmentMismatch(RuntimeError):
+    pass
 
 MIGRATIONS: list[str] = [
     # 1: initial schema
@@ -195,9 +202,43 @@ def set_setting(conn: sqlite3.Connection, key: str, value: str | None) -> None:
 
 
 def init_db(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
-    """Connect and bring the schema up to date."""
+    """Connect and bring the schema up to date. The file is owner-only (0600):
+    it holds Plaid access tokens."""
     conn = connect(path)
+    if path is not None and str(path) != ":memory:" and Path(path).exists():
+        os.chmod(path, 0o600)
     migrate(conn)
+    return conn
+
+
+def db_path_for(plaid_env: str) -> str:
+    return os.environ.get("SPENDMAX_DB") or DEFAULT_DB_PATHS[plaid_env]
+
+
+def bind_environment(conn: sqlite3.Connection, plaid_env: str) -> None:
+    """Tie a database to one Plaid environment; refuse to use it with another."""
+    bound = get_setting(conn, "plaid_env")
+    if bound is None:
+        # Items linked before this check existed could only be sandbox ones.
+        has_items = conn.execute("SELECT 1 FROM plaid_items LIMIT 1").fetchone()
+        bound = "sandbox" if has_items else plaid_env
+        set_setting(conn, "plaid_env", bound)
+    if bound != plaid_env:
+        raise EnvironmentMismatch(
+            f"This database holds {bound} data but PLAID_ENV={plaid_env}. "
+            f"Use a separate file (default for {plaid_env}: {DEFAULT_DB_PATHS[plaid_env]}) "
+            "or unset SPENDMAX_DB."
+        )
+
+
+def open_for(plaid_env: str) -> sqlite3.Connection:
+    """Open (creating/migrating) the database for a Plaid environment."""
+    conn = init_db(db_path_for(plaid_env))
+    try:
+        bind_environment(conn, plaid_env)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 

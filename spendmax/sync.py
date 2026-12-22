@@ -9,7 +9,6 @@ so the next run simply repeats the work (upserts are idempotent).
 
 from __future__ import annotations
 
-import os
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -141,8 +140,9 @@ def main() -> None:
     from spendmax.config import load_config
     from spendmax.plaid_gateway import PlaidGateway
 
-    gateway = PlaidGateway.from_config(load_config())
-    conn = db.init_db(os.environ.get("SPENDMAX_DB", db.DEFAULT_DB_PATH))
+    cfg = load_config()
+    gateway = PlaidGateway.from_config(cfg)
+    conn = db.open_for(cfg.plaid_env)
     try:
         results = sync_all(conn, gateway)
     finally:

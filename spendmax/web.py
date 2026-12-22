@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlparse
@@ -100,15 +99,24 @@ def _item_json(item: link.LinkedItem) -> dict:
 
 # --- app -----------------------------------------------------------------
 
-def create_app(gateway, db_path: str | Path) -> FastAPI:
+def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> FastAPI:
     from spendmax.routes_budget import router as budget_router
     from spendmax.routes_rewards import router as rewards_router
 
-    db.init_db(db_path).close()
+    conn = db.init_db(db_path)
+    try:
+        db.bind_environment(conn, plaid_env)
+    finally:
+        conn.close()
 
     app = FastAPI(title="SpendMax", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.gateway = gateway
     app.state.db_path = db_path
+    app.state.plaid_env = plaid_env
+
+    @app.get("/api/status")
+    def status() -> dict:
+        return {"plaid_env": plaid_env}
 
     @app.middleware("http")
     async def refuse_cross_site_writes(request: Request, call_next):
@@ -159,8 +167,9 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO)
     cfg = load_config()
-    app = create_app(PlaidGateway.from_config(cfg), os.environ.get("SPENDMAX_DB", db.DEFAULT_DB_PATH))
-    print(f"SpendMax ({cfg.plaid_env}) on http://127.0.0.1:{args.port}")
+    path = db.db_path_for(cfg.plaid_env)
+    app = create_app(PlaidGateway.from_config(cfg), path, cfg.plaid_env)
+    print(f"SpendMax ({cfg.plaid_env}, {path}) on http://127.0.0.1:{args.port}")
     uvicorn.run(app, host="127.0.0.1", port=args.port)
 
 

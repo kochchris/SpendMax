@@ -12,6 +12,13 @@ function renderNav() {
   for (const [href, label] of NAV) {
     inner.append(el("a", { href, textContent: label, className: location.pathname === href ? "active" : "" }));
   }
+  inner.append(el("span", { className: "spacer" }));
+  const badge = el("span", { className: "tag" });
+  inner.append(badge);
+  api("/api/status").then(({ plaid_env }) => {
+    badge.textContent = plaid_env === "production" ? "LIVE" : "SANDBOX";
+    badge.className = plaid_env === "production" ? "tag live" : "tag";
+  }).catch(() => {});
   nav.append(inner);
   document.body.prepend(nav);
   document.body.append(el("div", { id: "toast" }));

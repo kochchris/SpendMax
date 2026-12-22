@@ -11,6 +11,7 @@ CLAUDE.md
 *.db-journal
 *.db-wal
 *.db-shm
+backups/
 
 # Python
 __pycache__/
