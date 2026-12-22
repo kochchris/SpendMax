@@ -43,18 +43,23 @@ def save_item(conn: sqlite3.Connection, gateway: Gateway, public_token: str) -> 
             "UPDATE plaid_items SET institution_name = ? WHERE id = ?",
             (institution_name, item_id),
         )
-        for a in accounts:
-            conn.execute(
-                "INSERT INTO accounts (item_id, plaid_account_id, name, official_name, type, subtype)"
-                " VALUES (?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(plaid_account_id) DO UPDATE SET"
-                "   item_id = excluded.item_id, name = excluded.name,"
-                "   official_name = excluded.official_name,"
-                "   type = excluded.type, subtype = excluded.subtype",
-                (item_id, a.plaid_account_id, a.name, a.official_name, a.type, a.subtype),
-            )
+        upsert_accounts(conn, item_id, accounts)
 
     return LinkedItem(item_id, institution_name, [a.name for a in accounts])
+
+
+def upsert_accounts(conn: sqlite3.Connection, item_id: int, accounts: list[AccountInfo]) -> None:
+    """Insert or refresh accounts; caller owns the transaction."""
+    for a in accounts:
+        conn.execute(
+            "INSERT INTO accounts (item_id, plaid_account_id, name, official_name, type, subtype)"
+            " VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(plaid_account_id) DO UPDATE SET"
+            "   item_id = excluded.item_id, name = excluded.name,"
+            "   official_name = excluded.official_name,"
+            "   type = excluded.type, subtype = excluded.subtype",
+            (item_id, a.plaid_account_id, a.name, a.official_name, a.type, a.subtype),
+        )
 
 
 def list_items(conn: sqlite3.Connection) -> list[LinkedItem]:

@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from spendmax.config import Config
+from spendmax.money import to_cents
 
 CLIENT_NAME = "SpendMax"
 CLIENT_USER_ID = "spendmax-local-user"  # single-user app: one fixed, non-identifying id
@@ -53,8 +54,57 @@ class AccountInfo:
     subtype: str | None
 
 
+@dataclass(frozen=True)
+class TransactionInfo:
+    plaid_transaction_id: str
+    plaid_account_id: str
+    date: str  # ISO 'YYYY-MM-DD'
+    name: str
+    merchant_name: str | None
+    amount_cents: int  # Plaid sign: positive = money out
+    pending: bool
+    plaid_category: str | None  # personal_finance_category.detailed, e.g. FOOD_AND_DRINK_COFFEE
+    pending_transaction_id: str | None
+
+
+@dataclass(frozen=True)
+class SyncPage:
+    added: list[TransactionInfo]
+    modified: list[TransactionInfo]
+    removed: list[str]  # plaid_transaction_ids
+    accounts: list[AccountInfo]
+    next_cursor: str
+    has_more: bool
+    update_status: str
+
+
 class SandboxOnlyError(RuntimeError):
     pass
+
+
+def _account_info(a) -> AccountInfo:
+    return AccountInfo(
+        plaid_account_id=a.account_id,
+        name=a.name,
+        official_name=a.official_name,
+        type=str(a.type),
+        subtype=str(a.subtype) if a.subtype is not None else None,
+    )
+
+
+def _transaction_info(t) -> TransactionInfo:
+    pfc = t.personal_finance_category
+    return TransactionInfo(
+        plaid_transaction_id=t.transaction_id,
+        plaid_account_id=t.account_id,
+        date=t.date.isoformat(),
+        name=t.name,
+        merchant_name=t.merchant_name,
+        amount_cents=to_cents(t.amount),
+        pending=bool(t.pending),
+        plaid_category=(pfc.detailed or pfc.primary) if pfc is not None else None,
+        pending_transaction_id=t.pending_transaction_id,
+    )
 
 
 class PlaidGateway:
@@ -101,17 +151,23 @@ class PlaidGateway:
     def get_accounts(self, access_token: str) -> tuple[str | None, list[AccountInfo]]:
         """Returns (institution_name, accounts). Masks are deliberately dropped."""
         resp = self._call(self._client.accounts.get, access_token=access_token)
-        accounts = [
-            AccountInfo(
-                plaid_account_id=a.account_id,
-                name=a.name,
-                official_name=a.official_name,
-                type=str(a.type),
-                subtype=str(a.subtype) if a.subtype is not None else None,
-            )
-            for a in resp.accounts
-        ]
-        return resp.item.institution_name, accounts
+        return resp.item.institution_name, [_account_info(a) for a in resp.accounts]
+
+    def sync_transactions(self, access_token: str, cursor: str | None) -> SyncPage:
+        """One page of /transactions/sync. A None cursor starts from the beginning."""
+        kwargs = {"access_token": access_token, "count": 500}
+        if cursor:
+            kwargs["cursor"] = cursor
+        resp = self._call(self._client.transactions.sync, **kwargs)
+        return SyncPage(
+            added=[_transaction_info(t) for t in resp.added],
+            modified=[_transaction_info(t) for t in resp.modified],
+            removed=[r.transaction_id for r in resp.removed],
+            accounts=[_account_info(a) for a in resp.accounts],
+            next_cursor=resp.next_cursor,
+            has_more=bool(resp.has_more),
+            update_status=str(resp.transactions_update_status),
+        )
 
     def create_sandbox_public_token(self, institution_id: str = SANDBOX_INSTITUTION) -> str:
         resp = self._call(

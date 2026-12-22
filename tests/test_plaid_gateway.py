@@ -69,5 +69,26 @@ class AccountMappingTests(unittest.TestCase):
         self.assertFalse(hasattr(accounts[0], "mask"))
 
 
+class SyncMappingTests(unittest.TestCase):
+    def test_transaction_mapping(self):
+        import datetime as dt
+
+        t = SimpleNamespace(
+            transaction_id="t1", account_id="a1", date=dt.date(2026, 12, 1), name="Starbucks",
+            merchant_name="Starbucks", amount=4.33, pending=False, pending_transaction_id=None,
+            personal_finance_category=SimpleNamespace(primary="FOOD_AND_DRINK", detailed="FOOD_AND_DRINK_COFFEE"),
+        )
+        resp = SimpleNamespace(added=[t], modified=[], removed=[SimpleNamespace(transaction_id="t0")],
+                               accounts=[], next_cursor="c1", has_more=False,
+                               transactions_update_status="HISTORICAL_UPDATE_COMPLETE")
+        seen = {}
+        client = SimpleNamespace(transactions=SimpleNamespace(sync=lambda **kw: seen.update(kw) or resp))
+        page = PlaidGateway(client).sync_transactions("access-x", None)
+        self.assertNotIn("cursor", seen)  # first sync omits the cursor
+        info = page.added[0]
+        self.assertEqual((info.amount_cents, info.date, info.plaid_category), (433, "2026-12-01", "FOOD_AND_DRINK_COFFEE"))
+        self.assertEqual(page.removed, ["t0"])
+
+
 if __name__ == "__main__":
     unittest.main()
