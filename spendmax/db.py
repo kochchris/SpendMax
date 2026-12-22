@@ -1,0 +1,169 @@
+"""SQLite storage: connection setup and schema migrations.
+
+Conventions:
+- Money is INTEGER cents. Plaid's sign convention is kept: positive
+  amount_cents is money leaving the account, negative is money coming in.
+- Dates are ISO-8601 TEXT ('YYYY-MM-DD'); budget months are 'YYYY-MM'.
+- Multipliers and point values are integers scaled by 100
+  (3x -> 300, 1.25 cents/point -> 125).
+- No account numbers or masks are stored.
+
+Migrations are append-only: never edit a released entry, add a new one.
+PRAGMA user_version records how many have been applied.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+DEFAULT_DB_PATH = "spendmax.db"
+
+MIGRATIONS: list[str] = [
+    # 1: initial schema
+    """
+    CREATE TABLE plaid_items (
+        id               INTEGER PRIMARY KEY,
+        plaid_item_id    TEXT NOT NULL UNIQUE,
+        institution_name TEXT,
+        access_token     TEXT NOT NULL,
+        sync_cursor      TEXT,
+        created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+    ) STRICT;
+
+    CREATE TABLE accounts (
+        id               INTEGER PRIMARY KEY,
+        item_id          INTEGER NOT NULL REFERENCES plaid_items(id) ON DELETE CASCADE,
+        plaid_account_id TEXT NOT NULL UNIQUE,
+        name             TEXT NOT NULL,
+        official_name    TEXT,
+        type             TEXT NOT NULL,
+        subtype          TEXT
+    ) STRICT;
+
+    CREATE TABLE categories (
+        id         INTEGER PRIMARY KEY,
+        name       TEXT NOT NULL UNIQUE,
+        group_name TEXT,
+        is_income  INTEGER NOT NULL DEFAULT 0 CHECK (is_income IN (0, 1)),
+        archived   INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+    ) STRICT;
+
+    CREATE TABLE transactions (
+        id                   INTEGER PRIMARY KEY,
+        account_id           INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        plaid_transaction_id TEXT NOT NULL UNIQUE,
+        date                 TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        name                 TEXT NOT NULL,
+        merchant_name        TEXT,
+        amount_cents         INTEGER NOT NULL,
+        pending              INTEGER NOT NULL DEFAULT 0 CHECK (pending IN (0, 1)),
+        plaid_category       TEXT,
+        category_id          INTEGER REFERENCES categories(id) ON DELETE SET NULL
+    ) STRICT;
+    CREATE INDEX transactions_date ON transactions(date);
+    CREATE INDEX transactions_category ON transactions(category_id);
+
+    CREATE TABLE allocations (
+        month        TEXT NOT NULL CHECK (month GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+        category_id  INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+        amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+        PRIMARY KEY (month, category_id)
+    ) STRICT;
+
+    CREATE TABLE cards (
+        id                  INTEGER PRIMARY KEY,
+        name                TEXT NOT NULL UNIQUE,
+        issuer              TEXT,
+        account_id          INTEGER UNIQUE REFERENCES accounts(id) ON DELETE SET NULL,
+        annual_fee_cents    INTEGER NOT NULL DEFAULT 0 CHECK (annual_fee_cents >= 0),
+        cents_per_point_x100 INTEGER NOT NULL DEFAULT 100 CHECK (cents_per_point_x100 > 0)
+    ) STRICT;
+
+    -- match_category NULL = the card's base rate for everything else.
+    -- start_date/end_date bound rotating or promotional categories.
+    CREATE TABLE reward_rules (
+        id             INTEGER PRIMARY KEY,
+        card_id        INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+        match_category TEXT,
+        multiplier_x100 INTEGER NOT NULL CHECK (multiplier_x100 >= 0),
+        cap_cents      INTEGER CHECK (cap_cents > 0),
+        cap_period     TEXT CHECK (cap_period IN ('month', 'quarter', 'year')),
+        start_date     TEXT,
+        end_date       TEXT,
+        CHECK ((cap_cents IS NULL) = (cap_period IS NULL)),
+        CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date)
+    ) STRICT;
+    """,
+]
+
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+def connect(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
+    """Open the database with foreign keys on and dict-like rows.
+
+    Uses autocommit mode: callers wrap multi-statement writes in
+    `with transaction(conn):`.
+    """
+    if path is None:
+        path = os.environ.get("SPENDMAX_DB", DEFAULT_DB_PATH)
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+class transaction:
+    """Context manager: BEGIN, then COMMIT on success or ROLLBACK on error."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def __enter__(self) -> sqlite3.Connection:
+        self.conn.execute("BEGIN")
+        return self.conn
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.conn.execute("ROLLBACK" if exc_type else "COMMIT")
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    """Apply pending migrations, each atomically. Returns the new version."""
+    current = schema_version(conn)
+    if current > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"Database schema v{current} is newer than this code (v{SCHEMA_VERSION})"
+        )
+    for version in range(current + 1, SCHEMA_VERSION + 1):
+        sql = MIGRATIONS[version - 1]
+        try:
+            conn.executescript(
+                f"BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
+            )
+        except sqlite3.Error:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+    return schema_version(conn)
+
+
+def init_db(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
+    """Connect and bring the schema up to date."""
+    conn = connect(path)
+    migrate(conn)
+    return conn
+
+
+if __name__ == "__main__":
+    target = os.environ.get("SPENDMAX_DB", DEFAULT_DB_PATH)
+    c = init_db(target)
+    try:
+        print(f"{Path(target).resolve()}: schema v{schema_version(c)}")
+    finally:
+        c.close()
