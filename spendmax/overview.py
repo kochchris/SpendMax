@@ -41,11 +41,12 @@ def spending_by_category(conn: sqlite3.Connection, month: str) -> list[dict]:
 def overview(conn: sqlite3.Connection, month: str) -> dict:
     budget.validate_month(month)
     summary = asdict(budget.month_budget(conn, month))
-    lines = summary.pop("lines")
+    lines, payments = summary.pop("lines"), summary.pop("payments")
     report = rewards.rewards_report(conn, month)
     return {
         "month": month,
-        "budget": summary | {"overspent": [l["name"] for l in lines if l["available"] < 0]},
+        "budget": summary | {"overspent": [l["name"] for l in lines if l["available"] < 0],
+                              "short_cards": [p["name"] for p in payments if p["available"] < 0]},
         "cash_flow": cash_flow(conn, month),
         "categories": spending_by_category(conn, month),
         "rewards": {k: report[k] for k in ("has_cards", "earned_cents", "optimal_cents", "missed_cents")},

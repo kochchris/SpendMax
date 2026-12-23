@@ -62,6 +62,9 @@ function render(o) {
   if (b.overspent.length) notices.push(el("div", { className: "notice" }, [
     `⚠ Overspent: ${b.overspent.join(", ")}. `, el("a", { href: `/budget?month=${month}`, textContent: "Cover it in the budget →" })]));
 
+  if (b.short_cards.length) notices.push(el("div", { className: "notice" }, [
+    `⚠ Paid more than you'd set aside for: ${b.short_cards.join(", ")}. `, el("a", { href: `/budget?month=${month}#payments`, textContent: "Assign money to it →" })]));
+
   content.replaceChildren(
     ...notices,
     el("section", { className: "card hero" }, [

@@ -25,7 +25,7 @@ class CategoryTests(unittest.TestCase):
     def test_create_list_update(self):
         cid = categories.create_category(self.conn, "  Coffee ", "Fun")
         categories.update_category(self.conn, cid, kind="excluded", archived=True)
-        [c] = categories.list_categories(self.conn)
+        [c] = [c for c in categories.list_categories(self.conn) if c["kind"] != "payment"]
         self.assertEqual((c["name"], c["group_name"], c["kind"], c["archived"]), ("Coffee", "Fun", "excluded", True))
 
     def test_validation(self):

@@ -6,8 +6,17 @@ For a month M (only months on or after the budget start count):
                          (spending is negative, refunds positive)
 - available(M, c)      = sum over months <= M of assigned + activity
                          (both surpluses and overspending roll forward)
-- ready_to_assign(M)   = starting funds + income through M
+- ready_to_assign(M)   = starting cash + cash income through M
                          - everything assigned through M
+- Each card has a payment bucket holding the cash set aside to pay it:
+  a purchase on the card moves money there from its category, a refund moves
+  it back, a payment draws it down. You can also assign to it directly, to
+  pay off older debt. For a card that isn't linked, only payments leaving
+  your bank are visible, so assigning is the only way to fund it.
+- Cash means checking and savings (Plaid's 'depository' accounts).
+- Ready to assign is cash only: rewards credited to a card don't add to it.
+So cash on hand = ready to assign + every category + every bucket (once
+everything is categorized and both sides of transfers have posted).
 The zero-based goal: ready_to_assign is exactly 0.
 """
 
@@ -59,11 +68,11 @@ def set_allocation(conn, month: str, category_id: int, amount_cents: int) -> Non
     validate_month(month)
     if amount_cents < 0:
         raise UserError("assigned amount can't be negative")
-    row = conn.execute("SELECT is_income, excluded FROM categories WHERE id = ?", (category_id,)).fetchone()
+    row = conn.execute("SELECT is_income, excluded, is_payment FROM categories WHERE id = ?", (category_id,)).fetchone()
     if row is None:
         raise NotFound(f"category {category_id}")
-    if row["is_income"] or row["excluded"]:
-        raise UserError("money can only be assigned to expense categories")
+    if row["is_income"] or (row["excluded"] and not row["is_payment"]):
+        raise UserError("money can only be assigned to expense categories and card payments")
     if amount_cents == 0:
         conn.execute("DELETE FROM allocations WHERE month = ? AND category_id = ?", (month, category_id))
     else:
@@ -94,6 +103,7 @@ class MonthBudget:
     assigned: int
     ready_to_assign: int
     lines: list[CategoryLine] = field(default_factory=list)
+    payments: list[CategoryLine] = field(default_factory=list)
     uncategorized_count: int = 0
     uncategorized_cents: int = 0
 
@@ -109,7 +119,7 @@ def compute_month(
 ) -> MonthBudget:
     """Pure budget math over pre-aggregated data (see module docstring).
 
-    `categories` are all expense categories; archived ones still count
+    `categories` are all expense categories and payment buckets; archived ones still count
     toward totals (their money doesn't vanish) but get no line.
     """
 
@@ -126,13 +136,13 @@ def compute_month(
     total_assigned = sum(c for (m, cid), c in assigned.items() if counts(m) and cid in expense_ids)
     funds = starting_funds if start_month is None or month >= start_month else 0
 
-    lines = [
-        CategoryLine(
+    shown = [
+        (c.get("is_payment"), CategoryLine(
             id=c["id"], name=c["name"], group_name=c["group_name"],
             assigned=assigned.get((month, c["id"]), 0),
             activity=activity.get((month, c["id"]), 0),
             available=available[c["id"]],
-        )
+        ))
         for c in categories
         if not c.get("archived")
     ]
@@ -140,18 +150,37 @@ def compute_month(
         month=month,
         start_month=start_month,
         income=income.get(month, 0) if counts(month) else 0,
-        assigned=sum(l.assigned for l in lines),
+        assigned=sum(l.assigned for _, l in shown),
         ready_to_assign=funds + total_income - total_assigned,
-        lines=lines,
+        lines=[l for is_payment, l in shown if not is_payment],
+        payments=[l for is_payment, l in shown if is_payment],
     )
+
+
+def _payment_activity(conn, month: str) -> dict[tuple[str, int], int]:
+    """Each payment bucket's monthly change: (month, bucket) -> cents."""
+    linked = conn.execute(
+        # The card's own side: purchases (+), refunds and payments received (-).
+        "SELECT substr(t.date, 1, 7), b.id, SUM(t.amount_cents)"
+        " FROM transactions t JOIN categories b ON b.card_account_id = t.account_id"
+        " JOIN categories c ON c.id = t.category_id"
+        " WHERE c.is_income = 0 AND (c.excluded = 0 OR c.is_payment = 1) AND substr(t.date, 1, 7) <= ?"
+        " GROUP BY 1, 2", (month,)).fetchall()
+    unlinked = conn.execute(
+        # No card side to see: use the payments leaving your bank.
+        "SELECT substr(t.date, 1, 7), c.id, -SUM(t.amount_cents)"
+        " FROM transactions t JOIN categories c ON c.id = t.category_id JOIN accounts a ON a.id = t.account_id"
+        " WHERE c.is_payment = 1 AND c.card_account_id IS NULL AND a.type = 'depository' AND substr(t.date, 1, 7) <= ?"
+        " GROUP BY 1, 2", (month,)).fetchall()
+    return {(r[0], r[1]): r[2] for r in linked + unlinked}
 
 
 def month_budget(conn: sqlite3.Connection, month: str) -> MonthBudget:
     validate_month(month)
     start, funds = get_start(conn)
     categories = [dict(r) for r in conn.execute(
-        "SELECT id, name, group_name, archived FROM categories"
-        " WHERE is_income = 0 AND excluded = 0"
+        "SELECT id, name, group_name, archived, is_payment FROM categories"
+        " WHERE is_income = 0 AND (excluded = 0 OR is_payment = 1)"
         " ORDER BY COALESCE(group_name, '~'), name"
     )]
     assigned = {(r[0], r[1]): r[2] for r in conn.execute(
@@ -163,10 +192,11 @@ def month_budget(conn: sqlite3.Connection, month: str) -> MonthBudget:
         " WHERE c.is_income = 0 AND c.excluded = 0 AND substr(t.date, 1, 7) <= ?"
         " GROUP BY 1, 2", (month,)
     )}
+    activity |= _payment_activity(conn, month)
     income = {r[0]: r[1] for r in conn.execute(
         "SELECT substr(t.date, 1, 7), -SUM(t.amount_cents)"
-        " FROM transactions t JOIN categories c ON c.id = t.category_id"
-        " WHERE c.is_income = 1 AND substr(t.date, 1, 7) <= ? GROUP BY 1", (month,)
+        " FROM transactions t JOIN categories c ON c.id = t.category_id JOIN accounts a ON a.id = t.account_id"
+        " WHERE c.is_income = 1 AND a.type = 'depository' AND substr(t.date, 1, 7) <= ? GROUP BY 1", (month,)
     )}
     result = compute_month(month, start, funds, categories, assigned, activity, income)
     if start is None or month >= start:
