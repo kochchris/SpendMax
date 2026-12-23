@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import httpx  # plaid-python's HTTP layer
+
 from spendmax.config import Config
 from spendmax.money import to_cents
 
 CLIENT_NAME = "SpendMax"
 CLIENT_USER_ID = "spendmax-local-user"  # single-user app: one fixed, non-identifying id
 PRODUCTS = ["transactions"]
+HISTORY_DAYS = 730  # Plaid's maximum; fixed for good once an Item is linked (default: 90)
 COUNTRY_CODES = ["US"]
 SANDBOX_INSTITUTION = "ins_109508"  # Plaid's "First Platypus Bank" test institution
 
@@ -126,6 +129,8 @@ class PlaidGateway:
             return fn(**kwargs)
         except ApiError as err:
             raise PlaidError.from_api_error(err) from None
+        except httpx.HTTPError:
+            raise PlaidError("NETWORK_ERROR") from None
 
     def create_link_token(self, access_token: str | None = None) -> str:
         """A Link token for a new Item, or for update mode (re-login) on an existing one."""
@@ -139,6 +144,7 @@ class PlaidGateway:
             kwargs["access_token"] = access_token  # update mode: no products
         else:
             kwargs["products"] = PRODUCTS
+            kwargs["transactions"] = {"days_requested": HISTORY_DAYS}
         return self._call(self._client.link.create_token, **kwargs).link_token
 
     def remove_item(self, access_token: str) -> None:

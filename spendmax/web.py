@@ -1,6 +1,6 @@
 """Local FastAPI app: the SpendMax UI and its JSON API.
 
-Run with `python -m spendmax.web`. It binds to 127.0.0.1 only and rejects
+Run with `python -m spendmax`. It binds to 127.0.0.1 only and rejects
 requests whose Host isn't local, plus any state-changing request whose
 Origin isn't local, so other websites open in your browser can't drive it.
 """
@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
+import threading
+import webbrowser
 from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlparse
@@ -155,21 +158,33 @@ def _page(filename: str):
     return serve
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     import uvicorn
 
-    from spendmax.config import load_config
+    from spendmax.config import ConfigError, env_file_warning, load_config
     from spendmax.plaid_gateway import PlaidGateway
 
-    parser = argparse.ArgumentParser(description="Run the SpendMax local web UI.")
+    parser = argparse.ArgumentParser(prog="python -m spendmax", description="Run the SpendMax local web UI.")
     parser.add_argument("--port", type=int, default=8000)
-    args = parser.parse_args()
+    parser.add_argument("--no-browser", action="store_true", help="don't open the app in your browser")
+    args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO)
-    cfg = load_config()
-    path = db.db_path_for(cfg.plaid_env)
-    app = create_app(PlaidGateway.from_config(cfg), path, cfg.plaid_env)
-    print(f"SpendMax ({cfg.plaid_env}, {path}) on http://127.0.0.1:{args.port}")
+    try:
+        cfg = load_config()
+        path = db.db_path_for(cfg.plaid_env)
+        app = create_app(PlaidGateway.from_config(cfg), path, cfg.plaid_env)
+    except (ConfigError, db.EnvironmentMismatch) as err:
+        sys.exit(f"SpendMax can't start: {err}")
+    if warning := env_file_warning():
+        print(warning)
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"SpendMax ({cfg.plaid_env}, {path}) on {url}")
+    if not args.no_browser:
+        # Daemon: if the server can't start (say, port in use), nothing opens.
+        timer = threading.Timer(1.5, webbrowser.open, args=[url])
+        timer.daemon = True
+        timer.start()
     uvicorn.run(app, host="127.0.0.1", port=args.port)
 
 

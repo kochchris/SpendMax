@@ -138,10 +138,13 @@ def connect(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
 
     Uses autocommit mode: callers wrap multi-statement writes in
     `with transaction(conn):`.
+
+    FastAPI may run the steps of one request on different threads, so the
+    same-thread check is off. Never share a connection between requests.
     """
     if path is None:
         path = os.environ.get("SPENDMAX_DB", DEFAULT_DB_PATH)
-    conn = sqlite3.connect(path, isolation_level=None)
+    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -204,9 +207,13 @@ def set_setting(conn: sqlite3.Connection, key: str, value: str | None) -> None:
 def init_db(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
     """Connect and bring the schema up to date. The file is owner-only (0600):
     it holds Plaid access tokens."""
-    conn = connect(path)
-    if path is not None and str(path) != ":memory:" and Path(path).exists():
+    if path is None:
+        path = os.environ.get("SPENDMAX_DB", DEFAULT_DB_PATH)
+    if str(path) != ":memory:":
+        # Owner-only before SQLite writes anything; chmod covers existing files.
+        os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         os.chmod(path, 0o600)
+    conn = connect(path)
     migrate(conn)
     return conn
 

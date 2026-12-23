@@ -175,7 +175,7 @@ def best_cards(conn, plaid_category: str | None, amount_cents: int = 10000,
     """Every card ranked by what it would earn on this purchase today."""
     if amount_cents <= 0:
         raise UserError("amount must be positive")
-    date = date or dt.date.today().isoformat()
+    date = _clean_date(date) if date else dt.date.today().isoformat()
     cards, rules = load_cards(conn)
     usage = card_usage_to_date(cards, rules, load_purchases(conn, f"{date[:4]}-01-01", date))
     ranked = []
@@ -269,18 +269,38 @@ def _check_account(conn, account_id: int | None) -> None:
         raise NotFound(f"account {account_id}")
 
 
+def _clean_date(text: str) -> str:
+    """Normalize to YYYY-MM-DD, since dates are compared as text."""
+    try:
+        return dt.date.fromisoformat(text).isoformat()
+    except ValueError:
+        raise UserError(f"not a date: {text!r}") from None
+
+
+def _clean_card(conn, fields: dict) -> dict:
+    """Validate whichever card fields are present; returns them cleaned."""
+    fields = dict(fields)
+    if "name" in fields:
+        fields["name"] = (fields["name"] or "").strip()
+        if not 1 <= len(fields["name"]) <= 60:
+            raise UserError("card name must be 1–60 characters")
+    if "issuer" in fields:
+        fields["issuer"] = (fields["issuer"] or "").strip() or None
+    if fields.get("annual_fee_cents", 0) < 0 or fields.get("cents_per_point_x100", 1) <= 0:
+        raise UserError("annual fee can't be negative and point value must be positive")
+    _check_account(conn, fields.get("account_id"))
+    return fields
+
+
 def create_card(conn, name: str, issuer: str | None = None, account_id: int | None = None,
                 annual_fee_cents: int = 0, cents_per_point_x100: int = 100) -> int:
-    name = (name or "").strip()
-    if not name or len(name) > 60:
-        raise UserError("card name must be 1–60 characters")
-    if annual_fee_cents < 0 or cents_per_point_x100 <= 0:
-        raise UserError("annual fee can't be negative and point value must be positive")
-    _check_account(conn, account_id)
+    card = _clean_card(conn, {
+        "name": name, "issuer": issuer, "account_id": account_id,
+        "annual_fee_cents": annual_fee_cents, "cents_per_point_x100": cents_per_point_x100})
     try:
         return conn.execute(
-            "INSERT INTO cards (name, issuer, account_id, annual_fee_cents, cents_per_point_x100) VALUES (?, ?, ?, ?, ?)",
-            (name, (issuer or "").strip() or None, account_id, annual_fee_cents, cents_per_point_x100),
+            "INSERT INTO cards (name, issuer, account_id, annual_fee_cents, cents_per_point_x100)"
+            " VALUES (:name, :issuer, :account_id, :annual_fee_cents, :cents_per_point_x100)", card,
         ).lastrowid
     except sqlite3.IntegrityError as err:
         raise UserError("a card with that name, or one linked to that account, already exists") from err
@@ -288,16 +308,14 @@ def create_card(conn, name: str, issuer: str | None = None, account_id: int | No
 
 def update_card(conn, card_id: int, **fields) -> None:
     allowed = {"name", "issuer", "account_id", "annual_fee_cents", "cents_per_point_x100"}
-    fields = {k: v for k, v in fields.items() if k in allowed}
-    if "account_id" in fields:
-        _check_account(conn, fields["account_id"])
+    fields = _clean_card(conn, {k: v for k, v in fields.items() if k in allowed})
     if not fields:
         return
     try:
         cur = conn.execute(
             f"UPDATE cards SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", (*fields.values(), card_id))
     except sqlite3.IntegrityError as err:
-        raise UserError("invalid card update (duplicate name or account, or bad value)") from err
+        raise UserError("a card with that name, or one linked to that account, already exists") from err
     if cur.rowcount == 0:
         raise NotFound(f"card {card_id}")
 
@@ -323,12 +341,8 @@ def add_rule(conn, card_id: int, match_category: str | None, multiplier_x100: in
         raise UserError(f"cap period must be one of {', '.join(PERIODS)}")
     if cap_cents is not None and cap_cents <= 0:
         raise UserError("cap must be positive")
-    for d in (start_date, end_date):
-        if d is not None:
-            try:
-                dt.date.fromisoformat(d)
-            except ValueError:
-                raise UserError(f"not a date: {d!r}") from None
+    start_date = _clean_date(start_date) if start_date is not None else None
+    end_date = _clean_date(end_date) if end_date is not None else None
     if start_date and end_date and end_date < start_date:
         raise UserError("end date is before start date")
     with transaction(conn):

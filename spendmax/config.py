@@ -48,6 +48,14 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def env_file_warning(path: Path | str = ".env") -> str | None:
+    """A warning if other users on this machine can access the .env file."""
+    path = Path(path)
+    if path.is_file() and path.stat().st_mode & 0o077:
+        return f"Warning: other users can access {path.name}, which holds your Plaid secret. Run: chmod 600 {path}"
+    return None
+
+
 def load_config(
     environ: Mapping[str, str] | None = None,
     env_file: Path | str = ".env",

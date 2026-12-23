@@ -31,6 +31,17 @@ function ago(iso) {
   return `synced ${Math.round(mins / 1440)} days ago`;
 }
 
+// Linking a bank twice would count (and bill) its transactions twice. A second
+// login at the same bank is fine, so ask rather than refuse.
+async function okToLink(name) {
+  const key = (s) => (s || "").trim().toLowerCase();
+  if (!key(name)) return true;
+  const { items } = await api("/api/items");
+  if (!items.some((i) => key(i.institution_name) === key(name))) return true;
+  return confirm(`${name} is already linked. Linking the same accounts again counts their transactions twice, and Plaid may bill you twice.\n\n`
+    + "Continue only if this is a different login. To fix a broken connection, cancel and use Reconnect.");
+}
+
 // Open Plaid Link with a token; onSuccess runs after a completed flow.
 function openLink(link_token, onSuccess) {
   Plaid.create({
@@ -43,13 +54,14 @@ function openLink(link_token, onSuccess) {
 async function linkNew() {
   try {
     const { link_token } = await api("/api/link-token", { method: "POST", body: {} });
-    openLink(link_token, async (public_token) => {
+    openLink(link_token, async (public_token, metadata) => {
       try {
+        if (!(await okToLink(metadata?.institution?.name))) { toast("Not linked"); return; }
         const { item } = await api("/api/exchange", { method: "POST", body: { public_token } });
         toast(`Linked ${item.institution_name || "institution"}. Syncing…`);
         await syncNow(syncButton);
-        await refreshItems();
-      } catch (e) { toast(`Saving failed: ${e.message}`, true); }
+      } catch (e) { toast(`Linking problem: ${e.message}`, true); }
+      await refreshItems();  // even after an error: the bank may have been saved
     });
   } catch (e) { toast(`Could not start Link: ${e.message}`, true); }
 }

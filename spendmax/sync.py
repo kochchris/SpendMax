@@ -9,6 +9,7 @@ so the next run simply repeats the work (upserts are idempotent).
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -22,9 +23,12 @@ from spendmax.plaid_gateway import AccountInfo, PlaidError, SyncPage, Transactio
 MUTATION_DURING_PAGINATION = "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"
 MAX_RESTARTS = 3
 
+log = logging.getLogger("spendmax.sync")
+
 
 class Gateway(Protocol):
     def sync_transactions(self, access_token: str, cursor: str | None) -> SyncPage: ...
+    def get_accounts(self, access_token: str) -> tuple[str | None, list[AccountInfo]]: ...
 
 
 @dataclass
@@ -101,11 +105,24 @@ def apply_updates(conn: sqlite3.Connection, item_id: int, data: _Collected) -> N
         conn.execute("UPDATE plaid_items SET sync_cursor = ? WHERE id = ?", (data.cursor, item_id))
 
 
+def _fill_in_name(conn: sqlite3.Connection, gateway: Gateway, item: sqlite3.Row) -> str | None:
+    """The institution name, fetched now if linking couldn't get it. Best effort."""
+    name = item["institution_name"]
+    if name is None:
+        try:
+            name, _ = gateway.get_accounts(item["access_token"])
+        except PlaidError as err:
+            log.warning("%s", err)
+            return None
+        conn.execute("UPDATE plaid_items SET institution_name = ? WHERE id = ?", (name, item["id"]))
+    return name
+
+
 def sync_item(conn: sqlite3.Connection, gateway: Gateway, item: sqlite3.Row) -> SyncResult:
     data = fetch_updates(gateway, item["access_token"], item["sync_cursor"])
     apply_updates(conn, item["id"], data)
     return SyncResult(
-        institution_name=item["institution_name"],
+        institution_name=_fill_in_name(conn, gateway, item),
         added=len(data.added),
         modified=len(data.modified),
         removed=len(data.removed),
@@ -123,8 +140,11 @@ def sync_all(conn: sqlite3.Connection, gateway: Gateway) -> list[SyncResult]:
         try:
             results.append(sync_item(conn, gateway, item))
             error = None
-        except (PlaidError, sqlite3.Error) as err:
+        except Exception as err:
+            # Anything one bank sends must not block the others. Keep only the
+            # error's code or type: its message could quote bank data.
             error = err.code if isinstance(err, PlaidError) else type(err).__name__
+            log.warning("sync failed for item %s: %s", item["id"], error)
             results.append(SyncResult(item["institution_name"], error=error))
         conn.execute(
             "UPDATE plaid_items SET last_sync_error = ?,"

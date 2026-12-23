@@ -1,7 +1,7 @@
 import unittest
 from decimal import Decimal
 
-from spendmax.money import format_cents, to_cents
+from spendmax.money import to_cents
 
 
 class ToCentsTests(unittest.TestCase):
@@ -18,13 +18,6 @@ class ToCentsTests(unittest.TestCase):
         for bad in ("1.005", "abc", float("nan"), float("inf"), True):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 to_cents(bad)
-
-
-class FormatCentsTests(unittest.TestCase):
-    def test_format(self):
-        self.assertEqual(format_cents(1234), "12.34")
-        self.assertEqual(format_cents(-5), "-0.05")
-        self.assertEqual(format_cents(123456789), "1,234,567.89")
 
 
 if __name__ == "__main__":

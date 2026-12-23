@@ -37,17 +37,22 @@
 
 <script>
 let month = currentMonthParam();
+let loadId = 0;                  // only the newest load may draw
+let saving = Promise.resolve();  // saves run one at a time, in order
+let table = { key: null, rows: new Map() };
 
 async function load() {
+  const id = ++loadId;
   setMonthParam(month);
   document.getElementById("switcher").replaceChildren(monthSwitcher(month, (m) => { month = m; load(); }));
   try {
     const [b, cats, items] = await Promise.all([api(`/api/budget/${month}`), api("/api/categories"), api("/api/items")]);
+    if (id !== loadId) return;
     renderSetup(cats.categories, items.items);
     renderStats(b);
     renderItemProblems(items.items);
     renderLines(b);
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { if (id === loadId) toast(e.message, true); }
 }
 
 function renderItemProblems(items) {
@@ -99,12 +104,20 @@ function renderStats(b) {
   }
 }
 
+// Same month and categories: update the numbers in place, so the field you're
+// typing in keeps its focus and text. Otherwise rebuild the table.
 function renderLines(b) {
+  const key = JSON.stringify([b.month, b.lines.map((l) => [l.id, l.name, l.group_name])]);
+  if (key !== table.key) table = { key, rows: buildRows(b) };
+  for (const line of b.lines) updateRow(table.rows.get(line.id), line);
+}
+
+function buildRows(b) {
   const body = document.getElementById("lines");
+  const rows = new Map();
   body.replaceChildren();
   if (!b.lines.length) {
     body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: "No expense categories." })]));
-    return;
   }
   let group;
   for (const line of b.lines) {
@@ -114,21 +127,38 @@ function renderLines(b) {
     }
     const input = el("input", { className: "money", value: moneyInput(line.assigned), placeholder: "0.00", inputMode: "decimal" });
     input.dataset.saved = input.value;
-    const save = async () => {
-      if (input.value === input.dataset.saved) return;
-      try {
-        await api(`/api/allocations/${month}/${line.id}`, { method: "PUT", body: { amount: input.value || "0" } });
-        load();
-      } catch (e) { toast(e.message, true); input.value = input.dataset.saved; }
-    };
-    input.addEventListener("change", save);
+    input.addEventListener("change", () => {
+      const value = input.value;
+      saving = saving.then(() => saveAssigned(b.month, line.id, input, value));
+    });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+    const row = { input, activity: el("td"), available: el("td") };
+    rows.set(line.id, row);
     body.append(el("tr", {}, [
-      el("td", { textContent: line.name }),
-      el("td", { className: "num" }, [input]),
-      el("td", { className: `num ${signClass(line.activity)}`, textContent: money(line.activity) }),
-      el("td", { className: `num ${line.available < 0 ? "neg" : ""}`, textContent: money(line.available) }),
+      el("td", { textContent: line.name }), el("td", { className: "num" }, [input]), row.activity, row.available,
     ]));
+  }
+  return rows;
+}
+
+function updateRow({ input, activity, available }, line) {
+  if (input !== document.activeElement && input.value === input.dataset.saved) {
+    input.value = input.dataset.saved = moneyInput(line.assigned);
+  }
+  Object.assign(activity, { className: `num ${signClass(line.activity)}`, textContent: money(line.activity) });
+  Object.assign(available, { className: `num ${line.available < 0 ? "neg" : ""}`, textContent: money(line.available) });
+}
+
+// `forMonth` is the month the field was drawn for, even if you've moved on since.
+async function saveAssigned(forMonth, categoryId, input, value) {
+  if (value === input.dataset.saved) return;
+  try {
+    await api(`/api/allocations/${forMonth}/${categoryId}`, { method: "PUT", body: { amount: value || "0" } });
+    input.dataset.saved = value;
+    load();
+  } catch (e) {
+    toast(e.message, true);
+    if (input.value === value) input.value = input.dataset.saved;
   }
 }
 

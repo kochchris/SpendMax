@@ -14,6 +14,8 @@ web UI on `127.0.0.1`.
   forward month to month.
 - **Categories:** your own categories, plus rules that map Plaid's
   categories to them. Pin any transaction by hand, and rules never override it.
+  Archiving a category stops its rules: those transactions become
+  uncategorized until you restore it or change the rule.
 - **Cards and Rewards:** describe each card's earning rules (bonus
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
@@ -60,8 +62,9 @@ python -m spendmax.db            # create or upgrade the database, print its sch
 3. Run `python -m spendmax`. The nav shows a green **LIVE** badge, and data
    goes to `spendmax-live.db`. Sandbox data stays in `spendmax.db`. Each
    database is locked to its environment, so the two can never mix.
-4. Link your real banks and cards on the Accounts page. Plaid may need a
-   while to pull history. If sync says `NOT_READY`, sync again later.
+4. Link your real banks and cards on the Accounts page. SpendMax asks for two
+   years of history (Plaid's maximum), so the first pull may take a while. If
+   sync says `NOT_READY`, sync again later.
 5. Back up regularly with `python -m spendmax.backup`. This writes
    owner-only snapshots to `backups/` and keeps the newest 10. Backups
    contain access tokens, so keep them out of shared or cloud-synced folders.
@@ -76,6 +79,9 @@ Notes:
   register an OAuth redirect URI. If such a bank fails to link, that's the
   missing piece.
 - To go back to Sandbox, set `PLAID_ENV=sandbox` and the sandbox secret.
+- **History:** the two-year request is fixed when a bank is linked. A bank
+  linked by an older version of SpendMax keeps its 90 days. To get more,
+  unlink it and link it again.
 
 ## Test
 

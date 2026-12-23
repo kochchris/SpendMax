@@ -67,12 +67,15 @@ def update_category(conn, category_id: int, *, name=None, group_name=None, kind=
         sets.append("archived = ?"); args.append(int(bool(archived)))
     if not sets:
         return
-    try:
-        cur = conn.execute(f"UPDATE categories SET {', '.join(sets)} WHERE id = ?", (*args, category_id))
-    except sqlite3.IntegrityError:
-        raise UserError(f"a category named {name.strip()!r} already exists") from None
-    if cur.rowcount == 0:
-        raise NotFound(f"category {category_id}")
+    with transaction(conn):
+        try:
+            cur = conn.execute(f"UPDATE categories SET {', '.join(sets)} WHERE id = ?", (*args, category_id))
+        except sqlite3.IntegrityError:
+            raise UserError(f"a category named {name.strip()!r} already exists") from None
+        if cur.rowcount == 0:
+            raise NotFound(f"category {category_id}")
+        if archived is not None:
+            apply_rules(conn)
 
 
 def _require_category(conn, category_id: int) -> None:
@@ -111,11 +114,16 @@ def delete_rule(conn, plaid_category: str) -> None:
 
 
 def apply_rules(conn) -> None:
-    """Recompute every rule-assigned category (longest matching prefix wins)."""
+    """Recompute every rule-assigned category (longest matching prefix wins).
+
+    If the winning rule points at an archived category, the transaction is left
+    uncategorized so it shows up in the budget's notice instead of vanishing.
+    """
     conn.execute(
         """
         UPDATE transactions SET category_id = (
-            SELECT r.category_id FROM category_rules r
+            SELECT CASE WHEN c.archived = 0 THEN r.category_id END
+            FROM category_rules r JOIN categories c ON c.id = r.category_id
             WHERE transactions.plaid_category IS NOT NULL
               AND substr(transactions.plaid_category, 1, length(r.plaid_category)) = r.plaid_category
             ORDER BY length(r.plaid_category) DESC
