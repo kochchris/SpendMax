@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpendMax: Categories</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js"></script>
+</head>
+<body>
+<main>
+  <h1>Categories</h1>
+  <p class="muted"><b>Expense</b> categories get money assigned. <b>Income</b> funds "Ready to assign".
+    <b>Not budgeted</b> is for transfers and card payments, which would otherwise count twice.</p>
+
+  <div class="card">
+    <form id="newCat" class="row">
+      <input id="newName" placeholder="New category name" required maxlength="60">
+      <input id="newGroup" placeholder="Group (optional)" maxlength="60" list="groups">
+      <datalist id="groups"></datalist>
+      <select id="newKind"><option value="expense">Expense</option><option value="income">Income</option><option value="excluded">Not budgeted</option></select>
+      <button class="primary">Add</button>
+    </form>
+  </div>
+  <table>
+    <thead><tr><th>Name</th><th>Group</th><th>Kind</th><th></th></tr></thead>
+    <tbody id="cats"></tbody>
+  </table>
+
+  <h2>Rules</h2>
+  <p class="muted">Rules match Plaid's category by prefix: <code>FOOD_AND_DRINK</code> covers every
+    <code>FOOD_AND_DRINK_*</code>; the longest match wins. Changing a rule re-categorizes every transaction you haven't pinned by hand.</p>
+  <div class="card">
+    <form id="newRule" class="row">
+      <input id="ruleKey" placeholder="Plaid category, e.g. FOOD_AND_DRINK_COFFEE" list="plaidCats" required size="40">
+      <datalist id="plaidCats"></datalist>
+      <span>→</span>
+      <select id="ruleCat" required></select>
+      <button class="primary">Save rule</button>
+    </form>
+  </div>
+  <table>
+    <thead><tr><th>Plaid category prefix</th><th>Category</th><th></th></tr></thead>
+    <tbody id="rules"></tbody>
+  </table>
+</main>
+
+<script>
+const KIND_LABEL = { expense: "Expense", income: "Income", excluded: "Not budgeted" };
+let categories = [];
+
+async function patch(id, body) {
+  try { await api(`/api/categories/${id}`, { method: "PATCH", body }); toast("Saved"); }
+  catch (e) { toast(e.message, true); }
+  load();
+}
+
+function editable(value, onSave, placeholder = "") {
+  const input = el("input", { value: value || "", placeholder, maxLength: 60 });
+  input.addEventListener("change", () => onSave(input.value));
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+  return input;
+}
+
+function renderCategories() {
+  const body = document.getElementById("cats");
+  body.replaceChildren();
+  if (!categories.length) {
+    body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: "No categories yet. Add one above, or create the defaults from the Budget page." })]));
+  }
+  for (const c of categories) {
+    const kind = el("select", { disabled: c.archived });
+    for (const k of Object.keys(KIND_LABEL)) kind.append(el("option", { value: k, textContent: KIND_LABEL[k] }));
+    kind.value = c.kind;
+    kind.onchange = () => patch(c.id, { kind: kind.value });
+    const archive = el("button", { textContent: c.archived ? "Restore" : "Archive" });
+    archive.onclick = () => patch(c.id, { archived: !c.archived });
+    body.append(el("tr", { className: c.archived ? "muted" : "" }, [
+      el("td", {}, [editable(c.name, (v) => patch(c.id, { name: v }))]),
+      el("td", {}, [editable(c.group_name, (v) => patch(c.id, { group_name: v }), "Ungrouped")]),
+      el("td", {}, [kind]),
+      el("td", {}, [archive]),
+    ]));
+  }
+  const groups = [...new Set(categories.map((c) => c.group_name).filter(Boolean))];
+  document.getElementById("groups").replaceChildren(...groups.map((g) => el("option", { value: g })));
+  document.getElementById("ruleCat").replaceChildren(
+    ...categories.filter((c) => !c.archived).map((c) => el("option", { value: String(c.id), textContent: c.name })));
+}
+
+function renderRules(rules, plaidCats) {
+  const body = document.getElementById("rules");
+  body.replaceChildren();
+  if (!rules.length) body.append(el("tr", {}, [el("td", { colSpan: 3, className: "muted", textContent: "No rules yet." })]));
+  for (const r of rules) {
+    const del = el("button", { textContent: "Delete" });
+    del.onclick = async () => {
+      try { await api(`/api/rules/${encodeURIComponent(r.plaid_category)}`, { method: "DELETE" }); toast("Rule deleted"); }
+      catch (e) { toast(e.message, true); }
+      load();
+    };
+    body.append(el("tr", {}, [el("td", {}, [el("code", { textContent: r.plaid_category })]), el("td", { textContent: r.category_name }), el("td", {}, [del])]));
+  }
+  document.getElementById("plaidCats").replaceChildren(...plaidCats.map((p) => el("option", { value: p })));
+}
+
+async function load() {
+  try {
+    const [cats, rules] = await Promise.all([api("/api/categories"), api("/api/rules")]);
+    categories = cats.categories;
+    renderCategories();
+    renderRules(rules.rules, rules.plaid_categories);
+  } catch (e) { toast(e.message, true); }
+}
+
+document.getElementById("newCat").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/categories", { method: "POST", body: {
+      name: document.getElementById("newName").value,
+      group_name: document.getElementById("newGroup").value || null,
+      kind: document.getElementById("newKind").value,
+    }});
+    e.target.reset(); toast("Category added"); load();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("newRule").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/rules", { method: "PUT", body: {
+      plaid_category: document.getElementById("ruleKey").value,
+      category_id: Number(document.getElementById("ruleCat").value),
+    }});
+    document.getElementById("ruleKey").value = ""; toast("Rule saved"); load();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.addEventListener("DOMContentLoaded", load);
+</script>
+</body>
+</html>

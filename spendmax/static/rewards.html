@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpendMax: Rewards</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js"></script>
+</head>
+<body>
+<main>
+  <h1>Rewards</h1>
+
+  <h2 style="margin-top:0">Which card should I use?</h2>
+  <div class="card">
+    <form id="bestForm" class="row">
+      <input id="bCat" placeholder="Plaid category, e.g. FOOD_AND_DRINK_GROCERIES" list="plaidCats" size="40">
+      <datalist id="plaidCats"></datalist>
+      <label>$ <input id="bAmount" class="money" value="100" inputmode="decimal"></label>
+      <button class="primary">Rank my cards</button>
+    </form>
+    <table id="bestTable" style="margin-top:.75rem; display:none">
+      <thead><tr><th>Card</th><th class="num">Rate</th><th class="num">Return</th><th class="num">Value</th></tr></thead>
+      <tbody id="best"></tbody>
+    </table>
+    <p class="muted" style="margin-bottom:0">Takes caps you've already used this period into account.</p>
+  </div>
+
+  <div class="toolbar" style="margin-top:2rem">
+    <h2 style="margin:0">Monthly report</h2>
+    <div id="switcher"></div>
+  </div>
+  <div id="report"></div>
+</main>
+
+<script>
+let month = currentMonthParam();
+
+async function rankCards(e) {
+  e?.preventDefault();
+  const cat = document.getElementById("bCat").value;
+  const amount = document.getElementById("bAmount").value || "100";
+  try {
+    const { ranking } = await api(`/api/best-card?category=${encodeURIComponent(cat)}&amount=${encodeURIComponent(amount)}`);
+    const body = document.getElementById("best");
+    body.replaceChildren();
+    document.getElementById("bestTable").style.display = ranking.length ? "" : "none";
+    if (!ranking.length) toast("Add cards on the Cards page first", true);
+    ranking.forEach((r, i) => body.append(el("tr", {}, [
+      el("td", {}, [el("span", { textContent: r.card_name }), ...(i === 0 ? [" ", el("span", { className: "tag", textContent: "best" })] : [])]),
+      el("td", { className: "num", textContent: `${r.multiplier_x100 / 100}x` }),
+      el("td", { className: "num", textContent: `${(r.return_bps / 100).toFixed(2)}%` }),
+      el("td", { className: "num", textContent: money(r.value_cents) }),
+    ])));
+  } catch (err) { toast(err.message, true); }
+}
+
+async function loadReport() {
+  setMonthParam(month);
+  document.getElementById("switcher").replaceChildren(monthSwitcher(month, (m) => { month = m; loadReport(); }));
+  const box = document.getElementById("report");
+  try {
+    const r = await api(`/api/rewards/${month}`);
+    box.replaceChildren();
+    if (!r.has_cards) {
+      box.append(el("div", { className: "notice" }, [el("span", { textContent: "No cards yet. " }), el("a", { href: "/cards", textContent: "Add your cards →" })]));
+      return;
+    }
+    const stat = (label, cents, cls = "") => el("div", { className: "stat" }, [
+      el("div", { className: "label", textContent: label }), el("div", { className: `value ${cls}`, textContent: money(cents) })]);
+    box.append(el("div", { className: "stats" }, [
+      stat("Spending", r.spend_cents), stat("Rewards earned", r.earned_cents, "pos"),
+      stat("Best possible", r.optimal_cents), stat("Left on the table", r.missed_cents, r.missed_cents ? "neg" : "muted"),
+    ]));
+
+    const cardRows = r.cards.map((c) => el("tr", {}, [el("td", { textContent: c.card_name }),
+      el("td", { className: "num", textContent: money(c.spend_cents) }), el("td", { className: "num", textContent: money(c.earned_cents) })]));
+    box.append(el("table", {}, [
+      el("thead", {}, [el("tr", {}, [el("th", { textContent: "Card" }), el("th", { className: "num", textContent: "Spend" }), el("th", { className: "num", textContent: "Earned" })])]),
+      el("tbody", {}, cardRows),
+    ]));
+
+    box.append(el("h2", { textContent: "Biggest missed rewards" }));
+    if (!r.top_missed.length) { box.append(el("p", { className: "muted", textContent: "Nothing missed this month. Every purchase went on the best card." })); return; }
+    const rows = r.top_missed.map((l) => el("tr", {}, [
+      el("td", { textContent: l.date, style: "white-space:nowrap" }),
+      el("td", {}, [el("div", { textContent: l.name }), el("div", { className: "muted", style: "font-size:.8em", textContent: l.plaid_category || "" })]),
+      el("td", { className: "num", textContent: money(l.amount_cents) }),
+      el("td", { textContent: `${l.paid_with}${l.paid_with_card ? "" : " (no rewards)"}` }),
+      el("td", { textContent: l.best_card }),
+      el("td", { className: "num neg", textContent: money(l.missed_cents) }),
+    ]));
+    box.append(el("table", {}, [
+      el("thead", {}, [el("tr", {}, ["Date", "Purchase", "Amount", "Paid with", "Better card", "Missed"].map((h, i) =>
+        el("th", { className: i === 2 || i === 5 ? "num" : "", textContent: h })))]),
+      el("tbody", {}, rows),
+    ]));
+  } catch (e) { toast(e.message, true); }
+}
+
+async function loadCategories() {
+  const { plaid_categories } = await api("/api/rules");
+  document.getElementById("plaidCats").replaceChildren(...plaid_categories.map((p) => el("option", { value: p })));
+}
+
+document.getElementById("bestForm").addEventListener("submit", rankCards);
+document.addEventListener("DOMContentLoaded", () => { loadReport(); loadCategories().catch(() => {}); });
+</script>
+</body>
+</html>

@@ -1,0 +1,68 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from spendmax.web import create_app
+from tests.fakes import FakeGateway
+
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        app = create_app(FakeGateway(), Path(self.tmp.name) / "web.db")
+        self.client = TestClient(app, base_url="http://127.0.0.1")
+
+    def tearDown(self):
+        self.client.close()
+        self.tmp.cleanup()
+
+    def test_pages_served(self):
+        for path in ("/", "/transactions", "/categories", "/link", "/static/app.js"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+        self.assertIn("cdn.plaid.com/link", self.client.get("/link").text)
+
+    def test_link_token(self):
+        res = self.client.post("/api/link-token")
+        self.assertEqual(res.json(), {"link_token": "link-sandbox-fake"})
+
+    def test_exchange_then_list_without_tokens(self):
+        res = self.client.post("/api/exchange", json={"public_token": "public-sandbox-1"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["item"]["institution_name"], "First Platypus Bank")
+        listing = self.client.get("/api/items")
+        self.assertEqual(len(listing.json()["items"]), 1)
+        for body in (res.text, listing.text):
+            self.assertNotIn("access-sandbox", body)
+
+    def test_plaid_error_returns_code_only(self):
+        res = self.client.post("/api/exchange", json={"public_token": "bad"})
+        self.assertEqual(res.status_code, 502)
+        self.assertEqual(res.json(), {"error": "INVALID_PUBLIC_TOKEN"})
+
+    def test_empty_public_token_rejected(self):
+        res = self.client.post("/api/exchange", json={"public_token": ""})
+        self.assertEqual(res.status_code, 422)
+
+    def test_cross_origin_post_refused(self):
+        res = self.client.post("/api/link-token", headers={"Origin": "https://evil.example"})
+        self.assertEqual(res.status_code, 403)
+        res = self.client.post("/api/link-token", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(res.status_code, 403)
+
+    def test_local_origin_allowed(self):
+        res = self.client.post("/api/link-token", headers={"Origin": "http://localhost:8000"})
+        self.assertEqual(res.status_code, 200)
+
+    def test_non_local_host_refused(self):
+        res = self.client.get("/api/items", headers={"Host": "attacker.example"})
+        self.assertEqual(res.status_code, 400)
+
+    def test_api_docs_disabled(self):
+        self.assertEqual(self.client.get("/docs").status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

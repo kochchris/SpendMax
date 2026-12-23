@@ -1,0 +1,5 @@
+# Runtime dependencies (approved). httpx arrives via plaid-python and is
+# also what FastAPI's TestClient uses in tests.
+fastapi~=0.168
+uvicorn~=0.58
+plaid-python~=49.0

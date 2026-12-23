@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpendMax: Budget</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js"></script>
+</head>
+<body>
+<main>
+  <div class="toolbar">
+    <h1 style="margin:0">Budget</h1>
+    <div id="switcher"></div>
+    <span class="spacer" style="flex:1"></span>
+    <button id="sync">Sync now</button>
+  </div>
+  <div id="setup"></div>
+  <div id="notice"></div>
+  <div class="stats" id="stats"></div>
+  <table>
+    <thead><tr><th>Category</th><th class="num">Assigned</th><th class="num">Activity</th><th class="num">Available</th></tr></thead>
+    <tbody id="lines"></tbody>
+  </table>
+
+  <h2>Budget start</h2>
+  <div class="card">
+    <p class="muted" style="margin-top:0">Months before the start month are ignored. Starting funds are the cash you had on hand
+      when you started budgeting; they count toward "Ready to assign".</p>
+    <form id="startForm" class="row">
+      <label>Start month <input type="month" id="startMonth"></label>
+      <label>Starting funds $ <input class="money" id="startFunds" inputmode="decimal" placeholder="0.00"></label>
+      <button class="primary">Save</button>
+    </form>
+  </div>
+</main>
+
+<script>
+let month = currentMonthParam();
+let loadId = 0;                  // only the newest load may draw
+let saving = Promise.resolve();  // saves run one at a time, in order
+let table = { key: null, rows: new Map() };
+
+async function load() {
+  const id = ++loadId;
+  setMonthParam(month);
+  document.getElementById("switcher").replaceChildren(monthSwitcher(month, (m) => { month = m; load(); }));
+  try {
+    const [b, cats, items] = await Promise.all([api(`/api/budget/${month}`), api("/api/categories"), api("/api/items")]);
+    if (id !== loadId) return;
+    renderSetup(cats.categories, items.items);
+    renderStats(b);
+    renderItemProblems(items.items);
+    renderLines(b);
+  } catch (e) { if (id === loadId) toast(e.message, true); }
+}
+
+function renderItemProblems(items) {
+  const broken = items.filter((i) => i.last_sync_error);
+  if (!broken.length) return;
+  document.getElementById("notice").prepend(el("div", { className: "notice" }, [
+    el("span", { textContent: `Sync problem with ${broken.map((i) => i.institution_name || "an institution").join(", ")}. ` }),
+    el("a", { href: "/link", textContent: "Fix on the Accounts page →" }),
+  ]));
+}
+
+function renderSetup(categories, items) {
+  const box = document.getElementById("setup");
+  box.replaceChildren();
+  if (!items.length) {
+    box.append(el("div", { className: "notice" }, [
+      el("span", { textContent: "Welcome! Start by linking a bank account. " }),
+      el("a", { href: "/link", textContent: "Go to Accounts →" }),
+    ]));
+  }
+  if (categories.length) return;
+  const btn = el("button", { className: "primary", textContent: "Create default categories" });
+  btn.onclick = async () => {
+    try { await api("/api/categories/seed", { method: "POST" }); toast("Default categories created"); load(); }
+    catch (e) { toast(e.message, true); }
+  };
+  box.append(el("div", { className: "notice" }, [
+    el("p", { textContent: "No categories yet. Start with a default set mapped to Plaid's categories (you can edit everything), or build your own on the Categories page.", style: "margin-top:0" }),
+    btn,
+  ]));
+}
+
+function renderStats(b) {
+  const stat = (label, cents, extra = "") => el("div", { className: `stat ${extra}` }, [
+    el("div", { className: "label", textContent: label }),
+    el("div", { className: `value ${extra === "hero" ? signClass(cents) : ""}`, textContent: money(cents) }),
+  ]);
+  const rta = b.ready_to_assign;
+  const hero = stat(rta === 0 ? "Ready to assign: every dollar has a job" : rta > 0 ? "Ready to assign" : "Over-assigned", rta, "hero");
+  document.getElementById("stats").replaceChildren(hero, stat("Income this month", b.income), stat("Assigned this month", b.assigned));
+
+  const notice = document.getElementById("notice");
+  notice.replaceChildren();
+  if (b.uncategorized_count) {
+    notice.append(el("div", { className: "notice" }, [
+      el("span", { textContent: `${b.uncategorized_count} uncategorized transaction${b.uncategorized_count > 1 ? "s" : ""} (${money(-b.uncategorized_cents)}) this month aren't in the budget yet. ` }),
+      el("a", { href: `/transactions?month=${month}&uncategorized=1`, textContent: "Categorize them →" }),
+    ]));
+  }
+}
+
+// Same month and categories: update the numbers in place, so the field you're
+// typing in keeps its focus and text. Otherwise rebuild the table.
+function renderLines(b) {
+  const key = JSON.stringify([b.month, b.lines.map((l) => [l.id, l.name, l.group_name])]);
+  if (key !== table.key) table = { key, rows: buildRows(b) };
+  for (const line of b.lines) updateRow(table.rows.get(line.id), line);
+}
+
+function buildRows(b) {
+  const body = document.getElementById("lines");
+  const rows = new Map();
+  body.replaceChildren();
+  if (!b.lines.length) {
+    body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: "No expense categories." })]));
+  }
+  let group;
+  for (const line of b.lines) {
+    if (line.group_name !== group) {
+      group = line.group_name;
+      body.append(el("tr", { className: "group" }, [el("td", { colSpan: 4, textContent: group || "Ungrouped" })]));
+    }
+    const input = el("input", { className: "money", value: moneyInput(line.assigned), placeholder: "0.00", inputMode: "decimal" });
+    input.dataset.saved = input.value;
+    input.addEventListener("change", () => {
+      const value = input.value;
+      saving = saving.then(() => saveAssigned(b.month, line.id, input, value));
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+    const row = { input, activity: el("td"), available: el("td") };
+    rows.set(line.id, row);
+    body.append(el("tr", {}, [
+      el("td", { textContent: line.name }), el("td", { className: "num" }, [input]), row.activity, row.available,
+    ]));
+  }
+  return rows;
+}
+
+function updateRow({ input, activity, available }, line) {
+  if (input !== document.activeElement && input.value === input.dataset.saved) {
+    input.value = input.dataset.saved = moneyInput(line.assigned);
+  }
+  Object.assign(activity, { className: `num ${signClass(line.activity)}`, textContent: money(line.activity) });
+  Object.assign(available, { className: `num ${line.available < 0 ? "neg" : ""}`, textContent: money(line.available) });
+}
+
+// `forMonth` is the month the field was drawn for, even if you've moved on since.
+async function saveAssigned(forMonth, categoryId, input, value) {
+  if (value === input.dataset.saved) return;
+  try {
+    await api(`/api/allocations/${forMonth}/${categoryId}`, { method: "PUT", body: { amount: value || "0" } });
+    input.dataset.saved = value;
+    load();
+  } catch (e) {
+    toast(e.message, true);
+    if (input.value === value) input.value = input.dataset.saved;
+  }
+}
+
+async function loadStart() {
+  const s = await api("/api/settings/start");
+  document.getElementById("startMonth").value = s.start_month || "";
+  document.getElementById("startFunds").value = moneyInput(s.starting_funds_cents);
+}
+
+document.getElementById("startForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/settings/start", { method: "PUT", body: {
+      start_month: document.getElementById("startMonth").value || null,
+      starting_funds: document.getElementById("startFunds").value || "0",
+    }});
+    toast("Saved"); load();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("sync").addEventListener("click", async (e) => { await syncNow(e.target); load(); });
+document.addEventListener("DOMContentLoaded", () => { load(); loadStart().catch((e) => toast(e.message, true)); });
+</script>
+</body>
+</html>
