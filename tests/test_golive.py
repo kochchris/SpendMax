@@ -50,8 +50,8 @@ class EnvironmentLockTests(unittest.TestCase):
     def test_default_paths_per_environment(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SPENDMAX_DB", None)
-            self.assertEqual(db.db_path_for("sandbox"), "spendmax.db")
-            self.assertEqual(db.db_path_for("production"), "spendmax-live.db")
+            self.assertEqual(Path(db.db_path_for("sandbox")).name, "spendmax.db")
+            self.assertEqual(Path(db.db_path_for("production")).name, "spendmax-live.db")
         with mock.patch.dict(os.environ, {"SPENDMAX_DB": str(self.path)}):
             self.assertEqual(db.db_path_for("production"), str(self.path))
 

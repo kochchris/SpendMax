@@ -36,7 +36,13 @@ Requires Python 3.12+.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env        # then fill in your Plaid client_id and Sandbox secret
+git config core.hooksPath .githooks   # block commits that contain secrets
+
+# Settings and data live outside the project folder:
+mkdir -p -m 700 ~/Library/Application\ Support/SpendMax
+cp .env.example ~/Library/Application\ Support/SpendMax/.env
+chmod 600 ~/Library/Application\ Support/SpendMax/.env
+open -e ~/Library/Application\ Support/SpendMax/.env   # add your client_id and Sandbox secret
 ```
 
 Keys come from the Plaid Dashboard (Developers → Keys). Start with
@@ -66,7 +72,7 @@ python -m spendmax.db            # create or upgrade the database, print its sch
 1. In the Plaid Dashboard, request **Production** access for your app and
    wait for approval.
 2. Put the **Production** secret in `.env` and set `PLAID_ENV=production`.
-   The client ID stays the same. Run `chmod 600 .env`.
+   The client ID stays the same.
 3. Run `python -m spendmax`. The nav shows a green **LIVE** badge, and data
    goes to `spendmax-live.db`. Sandbox data stays in `spendmax.db`. Each
    database is locked to its environment, so the two can never mix.
@@ -74,7 +80,7 @@ python -m spendmax.db            # create or upgrade the database, print its sch
    years of history (Plaid's maximum), so the first pull may take a while. If
    sync says `NOT_READY`, sync again later.
 5. Back up regularly with `python -m spendmax.backup`. This writes
-   owner-only snapshots to `backups/` and keeps the newest 10. Backups
+   owner-only snapshots to a `backups` folder beside the database and keeps the newest 10. Backups
    contain access tokens, so keep them out of shared or cloud-synced folders.
 
 Notes:
@@ -102,9 +108,17 @@ never touch your real database or the network.
 
 ## Security
 
+- `.env`, the databases and backups live in
+  `~/Library/Application Support/SpendMax` (set `SPENDMAX_HOME` to change it).
+  Never put them on the Desktop or in Documents: iCloud may upload them.
 - Plaid keys live only in `.env`. Access tokens live only in the local SQLite
-  database. Both are gitignored, and neither is ever logged or sent to the
-  browser.
+  database and its backups. Neither is ever logged or sent to the browser.
+- A pre-commit check blocks secrets, databases and private files.
+- **If secrets may have leaked:** close the app and create a new secret in the
+  Plaid Dashboard. Put it in `.env`, check that a sync works, then delete the
+  old secret. Next run `python -m spendmax.rotate_tokens --only N` for one bank
+  and sync again. If that works, use `--only` for each remaining bank, or
+  `--all`. Then make a new backup and delete older ones.
 - Account numbers and masks are never stored.
 - The web app listens on `127.0.0.1` only. It rejects other `Host` headers,
   and rejects any state-changing request from another website (`Origin`
@@ -122,6 +136,7 @@ spendmax/
   plaid_gateway.py  the only module that talks to Plaid
   link.py           linking, reconnecting and removing Items
   backup.py         owner-only database snapshots
+  rotate_tokens.py  replace access tokens after a possible leak
   sync.py           /transactions/sync into SQLite
   categories.py     categories, Plaid-category rules, categorization
   rules.py          merchant rules: decide, preview, apply
@@ -131,5 +146,7 @@ spendmax/
   web.py            FastAPI app, security middleware, link routes
   routes_*.py       JSON API for budget and rewards
   static/           the pages (plain HTML + JS, no build step)
+.githooks/          pre-commit hook
+tools/              the secret check it runs
 tests/
 ```

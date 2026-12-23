@@ -15,6 +15,13 @@ PLAID_ENVS = ("sandbox", "production")
 REQUIRED = ("PLAID_CLIENT_ID", "PLAID_SECRET")
 
 
+def data_dir() -> Path:
+    """Where .env, the databases and backups live. Kept out of the project folder,
+    which may be synced to iCloud (Desktop and Documents often are)."""
+    custom = os.environ.get("SPENDMAX_HOME")
+    return Path(custom).expanduser() if custom else Path.home() / "Library" / "Application Support" / "SpendMax"
+
+
 class ConfigError(Exception):
     """Raised when required settings are missing or invalid."""
 
@@ -48,20 +55,21 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
-def env_file_warning(path: Path | str = ".env") -> str | None:
+def env_file_warning(path: Path | str | None = None) -> str | None:
     """A warning if other users on this machine can access the .env file."""
-    path = Path(path)
+    path = Path(path) if path is not None else data_dir() / ".env"
     if path.is_file() and path.stat().st_mode & 0o077:
-        return f"Warning: other users can access {path.name}, which holds your Plaid secret. Run: chmod 600 {path}"
+        return f"Warning: other users can access {path.name}, which holds your Plaid secret. Run: chmod 600 '{path}'"
     return None
 
 
 def load_config(
     environ: Mapping[str, str] | None = None,
-    env_file: Path | str = ".env",
+    env_file: Path | str | None = None,
 ) -> Config:
     """Build a Config, raising ConfigError naming any missing variables."""
-    merged = parse_env_file(Path(env_file))
+    env_file = Path(env_file) if env_file is not None else data_dir() / ".env"
+    merged = parse_env_file(env_file)
     source = os.environ if environ is None else environ
     # An empty shell variable must not blank out a value set in .env.
     merged.update({k: v for k, v in source.items() if v.strip()})
@@ -70,7 +78,7 @@ def load_config(
     if missing:
         raise ConfigError(
             "Missing required settings: " + ", ".join(missing)
-            + ". Copy .env.example to .env and fill them in."
+            + f". Copy .env.example to {env_file} and fill them in."
         )
 
     plaid_env = merged.get("PLAID_ENV", "").strip().lower() or "sandbox"
