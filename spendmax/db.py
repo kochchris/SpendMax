@@ -152,6 +152,17 @@ MIGRATIONS: list[str] = [
         UNIQUE (match_on, pattern, direction, scope, active)
     ) STRICT;
     """,
+    # 5: card details. APR is percent x100 (27.49% -> 2749). NULL = unknown.
+    # interest_override: NULL works it out from the data, 1/0 is your own answer.
+    """
+    ALTER TABLE cards ADD COLUMN apr_x100 INTEGER CHECK (apr_x100 BETWEEN 0 AND 10000);
+    ALTER TABLE cards ADD COLUMN credit_limit_cents INTEGER CHECK (credit_limit_cents >= 0);
+    ALTER TABLE cards ADD COLUMN promo_end_date TEXT;
+    ALTER TABLE cards ADD COLUMN balance_cents INTEGER;
+    ALTER TABLE cards ADD COLUMN balance_date TEXT;
+    ALTER TABLE cards ADD COLUMN interest_override INTEGER CHECK (interest_override IN (0, 1));
+    ALTER TABLE cards ADD COLUMN to_confirm TEXT;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

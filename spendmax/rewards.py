@@ -23,7 +23,7 @@ import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from spendmax.db import transaction
+from spendmax.card_balances import interest_status, last_interest_dates
 from spendmax.errors import NotFound, UserError
 
 DEFAULT_MULTIPLIER_X100 = 100
@@ -81,6 +81,7 @@ class Earning:
     value_e6: int           # exact value numerator (cents * 1e6)
     points_e4: int          # points * 1e4 (cents * multiplier_x100)
     best_multiplier_x100: int
+    parts: tuple[tuple[int, int], ...] = ()  # (cents spent, multiplier_x100), for showing the math
 
     @property
     def value_cents(self) -> int:
@@ -96,7 +97,7 @@ def earn(card: Card, rules: list[Rule], plaid_category: str | None, date: str,
         (r for r in rules if r.card_id == card.id and r.applies(plaid_category, date)),
         key=lambda r: r.multiplier_x100, reverse=True,
     )
-    remaining, points_e4, best = amount_cents, 0, 0
+    remaining, points_e4, best, parts = amount_cents, 0, 0, []
     for r in candidates:
         if remaining == 0:
             break
@@ -109,12 +110,14 @@ def earn(card: Card, rules: list[Rule], plaid_category: str | None, date: str,
                 usage.spent[key] += take
         if take:
             points_e4 += take * r.multiplier_x100
+            parts.append((take, r.multiplier_x100))
             best = max(best, r.multiplier_x100)
             remaining -= take
     if remaining:
         points_e4 += remaining * DEFAULT_MULTIPLIER_X100
+        parts.append((remaining, DEFAULT_MULTIPLIER_X100))
         best = max(best, DEFAULT_MULTIPLIER_X100)
-    return Earning(points_e4 * card.cents_per_point_x100, points_e4, best)
+    return Earning(points_e4 * card.cents_per_point_x100, points_e4, best, tuple(parts))
 
 
 # --- purchases from the database -----------------------------------------
@@ -172,22 +175,30 @@ def card_usage_to_date(cards, rules, purchases: list[Purchase]) -> Usage:
 
 def best_cards(conn, plaid_category: str | None, amount_cents: int = 10000,
                date: str | None = None) -> list[dict]:
-    """Every card ranked by what it would earn on this purchase today."""
+    """Every card ranked by what it would earn on this purchase today. Cards
+    charging interest go last: new purchases there cost more than they earn."""
     if amount_cents <= 0:
         raise UserError("amount must be positive")
     date = _clean_date(date) if date else dt.date.today().isoformat()
     cards, rules = load_cards(conn)
     usage = card_usage_to_date(cards, rules, load_purchases(conn, f"{date[:4]}-01-01", date))
+    details = {r["id"]: r for r in conn.execute("SELECT * FROM cards")}
+    interest = last_interest_dates(conn, date)
     ranked = []
     for card in cards:
+        accruing, why = interest_status(details[card.id], interest.get(card.account_id), date)
         e = earn(card, rules, plaid_category, date, amount_cents, usage, record=False)
         ranked.append({
             "card_id": card.id, "card_name": card.name, "value_cents": e.value_cents,
             "value_e6": e.value_e6, "multiplier_x100": e.best_multiplier_x100,
             # effective return in basis points of the purchase
             "return_bps": round(e.value_e6 / amount_cents / 100),
+            "cents_per_point_x100": card.cents_per_point_x100,
+            "math": [{"amount_cents": cents, "multiplier_x100": m} for cents, m in e.parts],
+            "accruing_interest": accruing, "interest_reason": why,
+            "to_confirm": details[card.id]["to_confirm"],
         })
-    return sorted(ranked, key=lambda r: r["value_e6"], reverse=True)
+    return sorted(ranked, key=lambda r: (r["accruing_interest"] is True, -r["value_e6"]))
 
 
 # --- monthly report: earned vs. best possible -----------------------------
@@ -261,6 +272,10 @@ def list_cards(conn) -> list[dict]:
     rules = defaultdict(list)
     for r in conn.execute("SELECT * FROM reward_rules ORDER BY multiplier_x100 DESC, id"):
         rules[r["card_id"]].append(dict(r))
+    today = dt.date.today().isoformat()
+    interest = last_interest_dates(conn, today)
+    for c in cards:
+        c["accruing_interest"], c["interest_reason"] = interest_status(c, interest.get(c["account_id"]), today)
     return [c | {"rules": rules[c["id"]]} for c in cards]
 
 
@@ -288,6 +303,12 @@ def _clean_card(conn, fields: dict) -> dict:
         fields["issuer"] = (fields["issuer"] or "").strip() or None
     if fields.get("annual_fee_cents", 0) < 0 or fields.get("cents_per_point_x100", 1) <= 0:
         raise UserError("annual fee can't be negative and point value must be positive")
+    if not 0 <= (fields.get("apr_x100") or 0) <= 10000:
+        raise UserError("APR must be between 0 and 100%")
+    if (fields.get("credit_limit_cents") or 0) < 0:
+        raise UserError("credit limit can't be negative")
+    if fields.get("promo_end_date"):
+        fields["promo_end_date"] = _clean_date(fields["promo_end_date"])
     _check_account(conn, fields.get("account_id"))
     return fields
 
@@ -307,7 +328,8 @@ def create_card(conn, name: str, issuer: str | None = None, account_id: int | No
 
 
 def update_card(conn, card_id: int, **fields) -> None:
-    allowed = {"name", "issuer", "account_id", "annual_fee_cents", "cents_per_point_x100"}
+    allowed = {"name", "issuer", "account_id", "annual_fee_cents", "cents_per_point_x100", "apr_x100",
+               "credit_limit_cents", "promo_end_date", "balance_cents", "balance_date", "interest_override", "to_confirm"}
     fields = _clean_card(conn, {k: v for k, v in fields.items() if k in allowed})
     if not fields:
         return
@@ -345,12 +367,11 @@ def add_rule(conn, card_id: int, match_category: str | None, multiplier_x100: in
     end_date = _clean_date(end_date) if end_date is not None else None
     if start_date and end_date and end_date < start_date:
         raise UserError("end date is before start date")
-    with transaction(conn):
-        return conn.execute(
-            "INSERT INTO reward_rules (card_id, match_category, multiplier_x100, cap_cents, cap_period, start_date, end_date)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (card_id, match, multiplier_x100, cap_cents, cap_period, start_date, end_date),
-        ).lastrowid
+    return conn.execute(
+        "INSERT INTO reward_rules (card_id, match_category, multiplier_x100, cap_cents, cap_period, start_date, end_date)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (card_id, match, multiplier_x100, cap_cents, cap_period, start_date, end_date),
+    ).lastrowid
 
 
 def delete_rule(conn, rule_id: int) -> None:

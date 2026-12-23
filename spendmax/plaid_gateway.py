@@ -9,6 +9,7 @@ request_id: never headers or request bodies, which could hold secrets.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 
 import httpx  # plaid-python's HTTP layer
 
@@ -83,6 +84,10 @@ class SyncPage:
 
 class SandboxOnlyError(RuntimeError):
     pass
+
+
+def _round_cents(amount) -> int | None:
+    return None if amount is None else int((Decimal(str(amount)) * 100).to_integral_value(ROUND_HALF_UP))
 
 
 def _account_info(a) -> AccountInfo:
@@ -164,6 +169,13 @@ class PlaidGateway:
         """Returns (institution_name, accounts). Masks are deliberately dropped."""
         resp = self._call(self._client.accounts.get, access_token=access_token)
         return resp.item.institution_name, [_account_info(a) for a in resp.accounts]
+
+    def get_card_balances(self, access_token: str) -> dict[str, tuple[int | None, int | None]]:
+        """Credit accounts only: plaid_account_id -> (balance owed, credit limit) in cents.
+        Uses the free cached data, not the billed real-time Balance product."""
+        resp = self._call(self._client.accounts.get, access_token=access_token)
+        return {a.account_id: (_round_cents(a.balances.current), _round_cents(a.balances.limit))
+                for a in resp.accounts if str(a.type) == "credit"}
 
     def sync_transactions(self, access_token: str, cursor: str | None) -> SyncPage:
         """One page of /transactions/sync. A None cursor starts from the beginning."""

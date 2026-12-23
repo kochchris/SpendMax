@@ -24,6 +24,10 @@
       <button class="primary">Add card</button>
     </form>
   </div>
+  <div class="row" style="margin-bottom:1rem">
+    <button id="refresh">Refresh balances</button>
+    <span class="muted">Balances and limits for linked cards come from Plaid and can be a day or two old.</span>
+  </div>
   <div id="cards"></div>
   <datalist id="plaidCats"></datalist>
 </main>
@@ -75,6 +79,35 @@ function ruleForm(card) {
   return form;
 }
 
+// APR, limit, promo, balance and interest. Each saves when you leave the field.
+function detailsRow(card) {
+  const save = (body) => call(`/api/cards/${card.id}`, { method: "PATCH", body }, "Saved").catch(() => {});
+  const field = (label, key, value, props = {}) => {
+    const input = el("input", { className: "money", value, placeholder: "unknown", inputMode: "decimal", ...props });
+    input.onchange = () => save({ [key]: input.value });
+    return el("label", {}, [label, " ", input]);
+  };
+  const text = (cents) => cents === null ? "" : `${cents < 0 ? "-" : ""}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, "0")}`;
+  const interest = el("select", {}, [["auto", "Auto"], ["yes", "Yes"], ["no", "No"]].map(([value, textContent]) => el("option", { value, textContent })));
+  interest.value = card.interest_override === null ? "auto" : card.interest_override ? "yes" : "no";
+  interest.onchange = () => save({ interest: interest.value });
+  const balance = card.account_id
+    ? el("span", { textContent: `Balance ${card.balance_cents === null ? "unknown" : `${money(card.balance_cents)} (checked ${shortDate(card.balance_date)})`}` })
+    : field("Balance $", "balance", text(card.balance_cents));
+  return el("div", { className: "row" }, [balance,
+    field("Limit $", "credit_limit", text(card.credit_limit_cents)),
+    field("APR %", "apr", text(card.apr_x100), { style: "width:5rem" }),
+    field("0% promo ends", "promo_end_date", card.promo_end_date || "", { type: "date", className: "" }),
+    el("label", {}, ["Charging interest? ", interest]),
+    el("span", { className: card.accruing_interest ? "neg" : "muted", textContent: card.interest_reason })]);
+}
+
+function confirmRow(card) {
+  const done = el("button", { textContent: "Mark as confirmed", onclick: () =>
+    call(`/api/cards/${card.id}`, { method: "PATCH", body: { confirmed: true } }, "Confirmed").catch(() => {}) });
+  return el("div", { className: "notice" }, [el("strong", { textContent: "Confirm: " }), `${card.to_confirm} `, done]);
+}
+
 function renderCard(card) {
   const acct = el("select");
   accountOptions(acct, card.account_id);
@@ -94,6 +127,8 @@ function renderCard(card) {
   return el("div", { className: "card" }, [
     el("div", { className: "row" }, [el("strong", { style: "font-size:1.1rem", textContent: card.name }), el("span", { className: "muted", textContent: meta }),
       el("span", { style: "flex:1" }), acct, del]),
+    ...(card.to_confirm ? [confirmRow(card)] : []),
+    detailsRow(card),
     rules,
     ruleForm(card),
   ]);
@@ -110,6 +145,17 @@ async function load() {
     if (!cards.length) box.append(el("p", { className: "muted", textContent: "No cards yet." }));
   } catch (e) { toast(e.message, true); }
 }
+
+document.getElementById("refresh").onclick = async (e) => {
+  e.target.disabled = true;
+  try {
+    const r = await api("/api/cards/refresh-balances", { method: "POST" });
+    if (r.errors.length) toast(`Couldn't refresh ${r.errors.map((x) => `${x.institution_name}: ${x.error}`).join(", ")}`, true);
+    else toast(`${r.updated} card${r.updated === 1 ? "" : "s"} updated`);
+  } catch (err) { toast(err.message, true); }
+  e.target.disabled = false;
+  load();
+};
 
 document.getElementById("newCard").addEventListener("submit", (e) => {
   e.preventDefault();

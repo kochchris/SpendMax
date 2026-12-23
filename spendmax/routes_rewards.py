@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from spendmax import rewards
+from spendmax import card_balances, rewards
 from spendmax.routes_budget import parse_money
-from spendmax.web import get_conn
+from spendmax.web import get_conn, get_gateway
 
 router = APIRouter(prefix="/api")
 
@@ -36,6 +37,13 @@ class CardPatch(BaseModel):
     unlink_account: bool = False
     annual_fee: str | None = Field(default=None, max_length=20)
     cents_per_point: str | None = Field(default=None, max_length=10)
+    # For these, "" clears the value.
+    apr: str | None = Field(default=None, max_length=10)
+    credit_limit: str | None = Field(default=None, max_length=20)
+    balance: str | None = Field(default=None, max_length=20)
+    promo_end_date: str | None = Field(default=None, max_length=10)
+    interest: Literal["auto", "yes", "no"] | None = None
+    confirmed: bool = False
 
 
 class RewardRuleIn(BaseModel):
@@ -59,6 +67,11 @@ def post_card(body: CardIn, conn=Depends(get_conn)) -> dict:
         parse_money(body.annual_fee), parse_x100(body.cents_per_point))}
 
 
+@router.post("/cards/refresh-balances")
+def refresh_balances(conn=Depends(get_conn), gateway=Depends(get_gateway)) -> dict:
+    return card_balances.refresh(conn, gateway)
+
+
 @router.patch("/cards/{card_id}")
 def patch_card(card_id: int, body: CardPatch, conn=Depends(get_conn)) -> dict:
     fields = {}
@@ -74,6 +87,19 @@ def patch_card(card_id: int, body: CardPatch, conn=Depends(get_conn)) -> dict:
         fields["annual_fee_cents"] = parse_money(body.annual_fee)
     if body.cents_per_point is not None:
         fields["cents_per_point_x100"] = parse_x100(body.cents_per_point)
+    if body.apr is not None:
+        fields["apr_x100"] = optional_money(body.apr)
+    if body.credit_limit is not None:
+        fields["credit_limit_cents"] = optional_money(body.credit_limit)
+    if body.balance is not None:
+        fields["balance_cents"] = optional_money(body.balance)
+        fields["balance_date"] = dt.date.today().isoformat() if body.balance.strip() else None
+    if body.promo_end_date is not None:
+        fields["promo_end_date"] = body.promo_end_date.strip() or None
+    if body.interest is not None:
+        fields["interest_override"] = {"auto": None, "yes": 1, "no": 0}[body.interest]
+    if body.confirmed:
+        fields["to_confirm"] = None
     rewards.update_card(conn, card_id, **fields)
     return {"ok": True}
 

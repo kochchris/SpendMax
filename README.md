@@ -27,6 +27,7 @@ web UI on `127.0.0.1`.
 - **Cards and Rewards:** describe each card's earning rules (bonus
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
+  Cards that are charging you interest are ranked last.
 
 ## Setup
 
@@ -61,6 +62,7 @@ Command-line helpers:
 
 ```sh
 python -m spendmax.sandbox_link  # link Plaid's test bank without a browser (sandbox only)
+python -m spendmax.seed_cards F  # rehearse adding cards from a JSON file (--apply to do it)
 python -m spendmax.sync          # pull new transactions for every linked bank
 python -m spendmax.db            # create or upgrade the database, print its schema version
 ```
@@ -142,6 +144,8 @@ spendmax/
   rules.py          merchant rules: decide, preview, apply
   budget.py         zero-based budget math, card payment buckets
   rewards.py        reward engine, best card, monthly report
+  card_balances.py  card balances and which cards are charging interest
+  seed_cards.py     add cards from a JSON file
   overview.py       the Overview page's monthly summary
   web.py            FastAPI app, security middleware, link routes
   routes_*.py       JSON API for budget and rewards
