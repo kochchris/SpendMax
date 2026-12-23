@@ -14,7 +14,7 @@
   <h2 style="margin-top:0">Which card should I use?</h2>
   <div class="card">
     <form id="bestForm" class="row">
-      <input id="bCat" placeholder="Plaid category, e.g. FOOD_AND_DRINK_GROCERIES" list="plaidCats" size="40">
+      <input id="bCat" placeholder="Category, e.g. Food and drink: Groceries" list="plaidCats" size="40">
       <datalist id="plaidCats"></datalist>
       <label>$ <input id="bAmount" class="money" value="100" inputmode="decimal"></label>
       <button class="primary">Rank my cards</button>
@@ -27,7 +27,7 @@
   </div>
 
   <div class="toolbar" style="margin-top:2rem">
-    <h2 style="margin:0">Monthly report</h2>
+    <h2>Monthly report</h2>
     <div id="switcher"></div>
   </div>
   <div id="report"></div>
@@ -38,7 +38,7 @@ let month = currentMonthParam();
 
 async function rankCards(e) {
   e?.preventDefault();
-  const cat = document.getElementById("bCat").value;
+  const cat = plaidCode(document.getElementById("bCat").value);
   const amount = document.getElementById("bAmount").value || "100";
   try {
     const { ranking } = await api(`/api/best-card?category=${encodeURIComponent(cat)}&amount=${encodeURIComponent(amount)}`);
@@ -54,6 +54,8 @@ async function rankCards(e) {
     ])));
   } catch (err) { toast(err.message, true); }
 }
+
+const panel = (children) => el("div", { className: "panel" }, [el("table", {}, children)]);
 
 async function loadReport() {
   setMonthParam(month);
@@ -75,7 +77,7 @@ async function loadReport() {
 
     const cardRows = r.cards.map((c) => el("tr", {}, [el("td", { textContent: c.card_name }),
       el("td", { className: "num", textContent: money(c.spend_cents) }), el("td", { className: "num", textContent: money(c.earned_cents) })]));
-    box.append(el("table", {}, [
+    box.append(panel([
       el("thead", {}, [el("tr", {}, [el("th", { textContent: "Card" }), el("th", { className: "num", textContent: "Spend" }), el("th", { className: "num", textContent: "Earned" })])]),
       el("tbody", {}, cardRows),
     ]));
@@ -83,14 +85,14 @@ async function loadReport() {
     box.append(el("h2", { textContent: "Biggest missed rewards" }));
     if (!r.top_missed.length) { box.append(el("p", { className: "muted", textContent: "Nothing missed this month. Every purchase went on the best card." })); return; }
     const rows = r.top_missed.map((l) => el("tr", {}, [
-      el("td", { textContent: l.date, style: "white-space:nowrap" }),
-      el("td", {}, [el("div", { textContent: l.name }), el("div", { className: "muted", style: "font-size:.8em", textContent: l.plaid_category || "" })]),
+      el("td", { className: "nowrap muted", textContent: shortDate(l.date), title: l.date }),
+      el("td", {}, [el("div", { textContent: l.name }), el("div", { className: "sub", textContent: plaidLabel(l.plaid_category) })]),
       el("td", { className: "num", textContent: money(l.amount_cents) }),
       el("td", { textContent: `${l.paid_with}${l.paid_with_card ? "" : " (no rewards)"}` }),
       el("td", { textContent: l.best_card }),
       el("td", { className: "num neg", textContent: money(l.missed_cents) }),
     ]));
-    box.append(el("table", {}, [
+    box.append(panel([
       el("thead", {}, [el("tr", {}, ["Date", "Purchase", "Amount", "Paid with", "Better card", "Missed"].map((h, i) =>
         el("th", { className: i === 2 || i === 5 ? "num" : "", textContent: h })))]),
       el("tbody", {}, rows),
@@ -100,7 +102,7 @@ async function loadReport() {
 
 async function loadCategories() {
   const { plaid_categories } = await api("/api/rules");
-  document.getElementById("plaidCats").replaceChildren(...plaid_categories.map((p) => el("option", { value: p })));
+  document.getElementById("plaidCats").replaceChildren(...plaidOptions(plaid_categories));
 }
 
 document.getElementById("bestForm").addEventListener("submit", rankCards);

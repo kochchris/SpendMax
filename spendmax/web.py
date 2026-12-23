@@ -31,7 +31,7 @@ log = logging.getLogger("spendmax.web")
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 STATIC_DIR = Path(__file__).parent / "static"
-PAGES = {"/": "budget.html", "/transactions": "transactions.html",
+PAGES = {"/": "overview.html", "/budget": "budget.html", "/transactions": "transactions.html",
          "/categories": "categories.html", "/cards": "cards.html",
          "/rewards": "rewards.html", "/link": "link.html"}
 

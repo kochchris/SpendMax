@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from spendmax import budget, categories, sync
+from spendmax import budget, categories, overview, sync
 from spendmax.errors import UserError
 from spendmax.money import to_cents
 from spendmax.web import get_conn, get_gateway
@@ -88,6 +88,13 @@ def put_rule(body: RuleIn, conn=Depends(get_conn)) -> dict:
 def remove_rule(plaid_category: str, conn=Depends(get_conn)) -> dict:
     categories.delete_rule(conn, plaid_category)
     return {"ok": True}
+
+
+# --- overview ------------------------------------------------------------
+
+@router.get("/overview/{month}")
+def get_overview(month: str, conn=Depends(get_conn)) -> dict:
+    return overview.overview(conn, month)
 
 
 # --- budget --------------------------------------------------------------

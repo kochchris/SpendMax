@@ -6,22 +6,23 @@
   <title>SpendMax: Budget</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/app.js"></script>
+  <script src="/static/charts.js"></script>
 </head>
 <body>
 <main>
   <div class="toolbar">
-    <h1 style="margin:0">Budget</h1>
+    <h1>Budget</h1>
     <div id="switcher"></div>
-    <span class="spacer" style="flex:1"></span>
+    <span class="grow"></span>
     <button id="sync">Sync now</button>
   </div>
   <div id="setup"></div>
   <div id="notice"></div>
   <div class="stats" id="stats"></div>
-  <table>
-    <thead><tr><th>Category</th><th class="num">Assigned</th><th class="num">Activity</th><th class="num">Available</th></tr></thead>
+  <div class="panel"><table>
+    <thead><tr><th>Category</th><th class="num">Assigned</th><th class="num">Spent</th><th class="num">Available</th></tr></thead>
     <tbody id="lines"></tbody>
-  </table>
+  </table></div>
 
   <h2>Budget start</h2>
   <div class="card">
@@ -48,60 +49,21 @@ async function load() {
   try {
     const [b, cats, items] = await Promise.all([api(`/api/budget/${month}`), api("/api/categories"), api("/api/items")]);
     if (id !== loadId) return;
-    renderSetup(cats.categories, items.items);
+    document.getElementById("setup").replaceChildren(...setupNotices(cats.categories, items.items, load), ...syncProblemNotices(items.items));
     renderStats(b);
-    renderItemProblems(items.items);
     renderLines(b);
   } catch (e) { if (id === loadId) toast(e.message, true); }
-}
-
-function renderItemProblems(items) {
-  const broken = items.filter((i) => i.last_sync_error);
-  if (!broken.length) return;
-  document.getElementById("notice").prepend(el("div", { className: "notice" }, [
-    el("span", { textContent: `Sync problem with ${broken.map((i) => i.institution_name || "an institution").join(", ")}. ` }),
-    el("a", { href: "/link", textContent: "Fix on the Accounts page →" }),
-  ]));
-}
-
-function renderSetup(categories, items) {
-  const box = document.getElementById("setup");
-  box.replaceChildren();
-  if (!items.length) {
-    box.append(el("div", { className: "notice" }, [
-      el("span", { textContent: "Welcome! Start by linking a bank account. " }),
-      el("a", { href: "/link", textContent: "Go to Accounts →" }),
-    ]));
-  }
-  if (categories.length) return;
-  const btn = el("button", { className: "primary", textContent: "Create default categories" });
-  btn.onclick = async () => {
-    try { await api("/api/categories/seed", { method: "POST" }); toast("Default categories created"); load(); }
-    catch (e) { toast(e.message, true); }
-  };
-  box.append(el("div", { className: "notice" }, [
-    el("p", { textContent: "No categories yet. Start with a default set mapped to Plaid's categories (you can edit everything), or build your own on the Categories page.", style: "margin-top:0" }),
-    btn,
-  ]));
 }
 
 function renderStats(b) {
   const stat = (label, cents, extra = "") => el("div", { className: `stat ${extra}` }, [
     el("div", { className: "label", textContent: label }),
-    el("div", { className: `value ${extra === "hero" ? signClass(cents) : ""}`, textContent: money(cents) }),
+    el("div", { className: `value ${extra && cents < 0 ? "neg" : ""}`, textContent: money(cents) }),
   ]);
   const rta = b.ready_to_assign;
-  const hero = stat(rta === 0 ? "Ready to assign: every dollar has a job" : rta > 0 ? "Ready to assign" : "Over-assigned", rta, "hero");
+  const hero = stat(rta === 0 ? "Ready to assign: every dollar has a job" : rta > 0 ? "Ready to assign" : "Assigned more than you have", rta, "hero");
   document.getElementById("stats").replaceChildren(hero, stat("Income this month", b.income), stat("Assigned this month", b.assigned));
-
-  const notice = document.getElementById("notice");
-  notice.replaceChildren();
-  if (b.uncategorized_count) {
-    notice.append(el("div", { className: "notice" }, [
-      el("span", { textContent: `${b.uncategorized_count} uncategorized transaction${b.uncategorized_count > 1 ? "s" : ""} (${money(-b.uncategorized_cents)}) this month aren't in the budget yet. ` }),
-      el("a", { href: `/transactions?month=${month}&uncategorized=1`, textContent: "Categorize them →" }),
-    ]));
-  }
+  document.getElementById("notice").replaceChildren(...(b.uncategorized_count ? [uncategorizedNotice(b, month)] : []));
 }
 
 // Same month and categories: update the numbers in place, so the field you're
@@ -132,21 +94,27 @@ function buildRows(b) {
       saving = saving.then(() => saveAssigned(b.month, line.id, input, value));
     });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
-    const row = { input, activity: el("td"), available: el("td") };
+    const row = { input, progress: el("div"), activity: el("td"), available: el("td") };
     rows.set(line.id, row);
     body.append(el("tr", {}, [
-      el("td", { textContent: line.name }), el("td", { className: "num" }, [input]), row.activity, row.available,
+      el("td", {}, [line.name, row.progress]), el("td", { className: "num" }, [input]), row.activity, row.available,
     ]));
   }
   return rows;
 }
 
-function updateRow({ input, activity, available }, line) {
+function updateRow({ input, progress, activity, available }, line) {
   if (input !== document.activeElement && input.value === input.dataset.saved) {
     input.value = input.dataset.saved = moneyInput(line.assigned);
   }
-  Object.assign(activity, { className: `num ${signClass(line.activity)}`, textContent: money(line.activity) });
-  Object.assign(available, { className: `num ${line.available < 0 ? "neg" : ""}`, textContent: money(line.available) });
+  const spent = -line.activity;
+  const funded = line.available + spent;  // carried over + assigned this month
+  const over = line.available < 0;
+  progress.replaceChildren(meter(over ? 1 : funded > 0 ? spent / funded : 0,
+    { over, label: `${money(spent)} spent of ${money(funded)}` }));
+  Object.assign(activity, { className: `num ${spent < 0 ? "pos" : spent ? "" : "muted"}`, textContent: money(spent) });
+  available.className = `num ${over ? "neg" : line.available ? "" : "muted"}`;
+  available.replaceChildren(...(over ? [el("span", { className: "tag over", textContent: "⚠ Overspent" }), " "] : []), money(line.available));
 }
 
 // `forMonth` is the month the field was drawn for, even if you've moved on since.

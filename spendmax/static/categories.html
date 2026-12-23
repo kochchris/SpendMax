@@ -22,27 +22,27 @@
       <button class="primary">Add</button>
     </form>
   </div>
-  <table>
+  <div class="panel"><table>
     <thead><tr><th>Name</th><th>Group</th><th>Kind</th><th></th></tr></thead>
     <tbody id="cats"></tbody>
-  </table>
+  </table></div>
 
   <h2>Rules</h2>
-  <p class="muted">Rules match Plaid's category by prefix: <code>FOOD_AND_DRINK</code> covers every
-    <code>FOOD_AND_DRINK_*</code>; the longest match wins. Changing a rule re-categorizes every transaction you haven't pinned by hand.</p>
+  <p class="muted">Your bank data comes with its own categories, and rules sort them into yours. A rule for
+    <b>Food and drink</b> covers everything under it; a more specific rule, like <b>Food and drink: Groceries</b>, wins. Changing a rule re-categorizes every transaction you haven't pinned by hand.</p>
   <div class="card">
     <form id="newRule" class="row">
-      <input id="ruleKey" placeholder="Plaid category, e.g. FOOD_AND_DRINK_COFFEE" list="plaidCats" required size="40">
+      <input id="ruleKey" placeholder="Bank's category, e.g. Food and drink: Coffee" list="plaidCats" required size="40">
       <datalist id="plaidCats"></datalist>
       <span>→</span>
       <select id="ruleCat" required></select>
       <button class="primary">Save rule</button>
     </form>
   </div>
-  <table>
-    <thead><tr><th>Plaid category prefix</th><th>Category</th><th></th></tr></thead>
+  <div class="panel"><table>
+    <thead><tr><th>Bank's category</th><th>Category</th><th></th></tr></thead>
     <tbody id="rules"></tbody>
-  </table>
+  </table></div>
 </main>
 
 <script>
@@ -56,7 +56,7 @@ async function patch(id, body) {
 }
 
 function editable(value, onSave, placeholder = "") {
-  const input = el("input", { value: value || "", placeholder, maxLength: 60 });
+  const input = el("input", { value: value || "", placeholder, maxLength: 60, className: "quiet" });
   input.addEventListener("change", () => onSave(input.value));
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
   return input;
@@ -99,9 +99,9 @@ function renderRules(rules, plaidCats) {
       catch (e) { toast(e.message, true); }
       load();
     };
-    body.append(el("tr", {}, [el("td", {}, [el("code", { textContent: r.plaid_category })]), el("td", { textContent: r.category_name }), el("td", {}, [del])]));
+    body.append(el("tr", {}, [el("td", {}, [el("span", { textContent: plaidLabel(r.plaid_category), title: r.plaid_category })]), el("td", { textContent: r.category_name }), el("td", {}, [del])]));
   }
-  document.getElementById("plaidCats").replaceChildren(...plaidCats.map((p) => el("option", { value: p })));
+  document.getElementById("plaidCats").replaceChildren(...plaidOptions(plaidCats));
 }
 
 async function load() {
@@ -129,7 +129,7 @@ document.getElementById("newRule").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     await api("/api/rules", { method: "PUT", body: {
-      plaid_category: document.getElementById("ruleKey").value,
+      plaid_category: plaidCode(document.getElementById("ruleKey").value),
       category_id: Number(document.getElementById("ruleCat").value),
     }});
     document.getElementById("ruleKey").value = ""; toast("Rule saved"); load();
