@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SpendMax: Overview</title>
+  <link rel="stylesheet" href="/static/app.css?v=2">
+  <script src="/static/app.js?v=2"></script>
+  <script src="/static/charts.js?v=2"></script>
+</head>
+<body>
+<main>
+  <div class="toolbar">
+    <h1>Overview</h1>
+    <div id="switcher"></div>
+    <span class="grow"></span>
+    <button id="sync">Sync now</button>
+  </div>
+  <div id="setup"></div>
+  <div id="content"></div>
+</main>
+
+<script>
+let month = currentMonthParam();
+let loadId = 0;  // only the newest load may draw
+const content = document.getElementById("content");
+
+async function load() {
+  const id = ++loadId;
+  setMonthParam(month);
+  document.getElementById("switcher").replaceChildren(monthSwitcher(month, (m) => { month = m; load(); }));
+  content.classList.add("busy");
+  try {
+    const [o, cats, items] = await Promise.all([api(`/api/overview/${month}`), api("/api/categories"), api("/api/items")]);
+    if (id !== loadId) return;
+    document.getElementById("setup").replaceChildren(...setupNotices(cats.categories, items.items, load), ...syncProblemNotices(items.items));
+    render(o);
+  } catch (e) { if (id === loadId) toast(e.message, true); }
+  finally { if (id === loadId) content.classList.remove("busy"); }
+}
+
+function card(title, children, link) {
+  return el("section", { className: "card" }, [
+    el("div", { className: "toolbar", style: "margin-bottom:.9rem" }, [el("h2", { textContent: title }), el("span", { className: "grow" }),
+      ...(link ? [el("a", { href: link[0], textContent: link[1] })] : [])]),
+    ...children,
+  ]);
+}
+
+const empty = (text) => el("p", { className: "muted", textContent: text });
+
+function render(o) {
+  const b = o.budget;
+  const now = o.cash_flow.at(-1);
+  const rta = b.ready_to_assign;
+  const stat = (label, cents, note, cls = "") => el("div", { className: "stat" }, [
+    el("div", { className: "label", textContent: label }), el("div", { className: `value ${cls}`, textContent: money(cents) }),
+    el("div", { className: "note", textContent: note })]);
+
+  const notices = [];
+  if (b.uncategorized_count) notices.push(uncategorizedNotice(b, month));
+  if (b.overspent.length) notices.push(el("div", { className: "notice" }, [
+    `⚠ Overspent: ${b.overspent.join(", ")}. `, el("a", { href: `/budget?month=${month}`, textContent: "Cover it in the budget →" })]));
+
+  content.replaceChildren(
+    ...notices,
+    el("section", { className: "card hero" }, [
+      el("div", { className: "label", textContent: rta === 0 ? "Ready to assign: every dollar has a job" : rta > 0 ? "Ready to assign" : "Assigned more than you have" }),
+      el("div", { className: `value ${rta < 0 ? "neg" : ""}`, textContent: money(rta) }),
+      el("a", { href: `/budget?month=${month}`, textContent: rta === 0 ? "Open budget →" : rta > 0 ? "Give it a job →" : "Fix it in the budget →" }),
+    ]),
+    el("div", { className: "stats" }, [
+      stat("Income", now.income, "this month"),
+      stat("Spending", now.spending, "after refunds, without transfers"),
+      stat("Left over", now.income - now.spending, "income minus spending", now.income < now.spending ? "neg" : ""),
+    ]),
+    el("div", { className: "grid" }, [
+      el("div", {}, [
+        card("Income and spending", [cashFlowChart(o.cash_flow)]),
+        card("Card rewards", rewardsBody(o.rewards), [`/rewards?month=${month}`, "Rewards"]),
+      ]),
+      el("div", {}, [
+        card("Spending by category", [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month.")], [`/budget?month=${month}`, "Budget"]),
+        card("Recent transactions", [o.recent.length ? recentTable(o.recent) : empty("No transactions this month.")], [`/transactions?month=${month}`, "All"]),
+      ]),
+    ]),
+  );
+}
+
+function rewardsBody(r) {
+  if (!r.has_cards) return [empty("Add your cards to see what they earn."), el("a", { href: "/cards", textContent: "Add cards →" })];
+  if (!r.optimal_cents) return [empty("No rewards to show for this month yet.")];
+  return [
+    el("div", { className: "row", style: "justify-content:space-between;margin-bottom:.6rem" }, [
+      el("div", {}, [el("div", { className: "muted", textContent: "Earned" }), el("strong", { style: "font-size:1.5rem", textContent: money(r.earned_cents) })]),
+      el("div", { style: "text-align:right" }, [el("div", { className: "muted", textContent: "Missed" }), el("strong", { style: "font-size:1.5rem", textContent: money(r.missed_cents) })]),
+    ]),
+    meter(r.earned_cents / r.optimal_cents, { label: `Earned ${money(r.earned_cents)} of ${money(r.optimal_cents)} possible` }),
+    el("p", { className: "muted", style: "margin-bottom:0", textContent: `Using your best card each time would have earned ${money(r.optimal_cents)}.` }),
+  ];
+}
+
+function recentTable(txns) {
+  return el("table", { className: "compact" }, [el("tbody", {}, txns.map((t) => el("tr", {}, [
+    el("td", {}, [el("div", { textContent: t.merchant_name || t.name }), el("div", { className: "sub", textContent: `${shortDate(t.date)} · ${t.account_name}${t.pending ? " · pending" : ""}` })]),
+    el("td", { className: `num ${t.amount_cents < 0 ? "pos" : ""}`, textContent: money(-t.amount_cents, { sign: true }) }),
+  ])))]);
+}
+
+document.getElementById("sync").addEventListener("click", async (e) => { await syncNow(e.target); load(); });
+document.addEventListener("DOMContentLoaded", load);
+</script>
+</body>
+</html>

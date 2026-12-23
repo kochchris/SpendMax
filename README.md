@@ -7,6 +7,8 @@ web UI on `127.0.0.1`.
 
 ## Features
 
+- **Overview:** what's ready to assign, income and spending over six months,
+  spending by category, and rewards. Light or dark follows your Mac.
 - **Accounts:** link banks and cards with Plaid Link, sync transactions
   incrementally, reconnect when a bank asks you to log in again, unlink.
 - **Budget:** zero-based. Income funds "Ready to assign", and you give every
@@ -118,6 +120,7 @@ spendmax/
   categories.py     categories, Plaid-category rules, categorization
   budget.py         zero-based budget math
   rewards.py        reward engine, best card, monthly report
+  overview.py       the Overview page's monthly summary
   web.py            FastAPI app, security middleware, link routes
   routes_*.py       JSON API for budget and rewards
   static/           the pages (plain HTML + JS, no build step)

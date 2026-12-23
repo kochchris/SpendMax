@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SpendMax: Accounts</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/app.js"></script>
+  <link rel="stylesheet" href="/static/app.css?v=2">
+  <script src="/static/app.js?v=2"></script>
   <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
 </head>
 <body>
 <main>
   <div class="toolbar">
-    <h1 style="margin:0">Accounts</h1>
-    <span style="flex:1"></span>
+    <h1>Accounts</h1>
+    <span class="grow"></span>
     <button id="sync">Sync now</button>
     <button id="link" class="primary">Link a bank account</button>
   </div>
@@ -99,10 +99,10 @@ async function refreshItems() {
     });
     const actions = [];
     if (item.last_sync_error) actions.push(el("button", { className: "primary", textContent: "Reconnect", onclick: () => reconnect(item) }));
-    actions.push(el("button", { textContent: "Unlink", onclick: () => removeItem(item) }));
+    actions.push(el("button", { className: "danger", textContent: "Unlink", onclick: () => removeItem(item) }));
     box.append(el("div", { className: "card" }, [
       el("div", { className: "row" }, [
-        el("strong", { textContent: item.institution_name || "Unknown institution" }), status,
+        el("strong", { style: "font-size:1.1rem", textContent: item.institution_name || "Unknown institution" }), status,
         el("span", { style: "flex:1" }), ...actions,
       ]),
       el("div", { className: "muted", textContent: item.accounts.join(" · ") || "No accounts" }),

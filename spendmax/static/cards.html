@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SpendMax: Cards</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/app.js"></script>
+  <link rel="stylesheet" href="/static/app.css?v=2">
+  <script src="/static/app.js?v=2"></script>
 </head>
 <body>
 <main>
   <h1>Cards</h1>
   <p class="muted">Add each rewards card and its earning rules. Link a card to its Plaid account so SpendMax knows what you
-    actually earned. Rules match Plaid categories by prefix, like budget rules; leave the category empty for the
+    actually earned. A rule for <b>Food and drink</b> covers everything under it. Leave the category empty for the
     "everything else" rate (cards with no such rule earn 1x).</p>
 
   <div class="card">
@@ -47,14 +47,14 @@ async function call(path, opts, okMsg) {
 }
 
 function ruleText(r) {
-  let t = `${x(r.multiplier_x100)} on ${r.match_category || "everything else"}`;
+  let t = `${x(r.multiplier_x100)} on ${plaidLabel(r.match_category) || "everything else"}`;
   if (r.cap_cents) t += `, up to ${money(r.cap_cents)} per ${r.cap_period}`;
   if (r.start_date || r.end_date) t += ` (${r.start_date || "…"} to ${r.end_date || "…"})`;
   return t;
 }
 
 function ruleForm(card) {
-  const cat = el("input", { placeholder: "Plaid category (empty = everything else)", size: 30 });
+  const cat = el("input", { placeholder: "Category (empty = everything else)", size: 36 });
   cat.setAttribute("list", "plaidCats");
   const mult = el("input", { className: "money", style: "width:4rem", placeholder: "3", required: true, inputMode: "decimal" });
   const cap = el("input", { className: "money", placeholder: "cap $ (opt.)", inputMode: "decimal" });
@@ -62,12 +62,13 @@ function ruleForm(card) {
     ...["month", "quarter", "year"].map((p) => el("option", { value: p, textContent: `per ${p}` }))]);
   const start = el("input", { type: "date", title: "Start date (optional)" });
   const end = el("input", { type: "date", title: "End date (optional)" });
-  const form = el("form", { className: "row" }, [cat, mult, el("span", { textContent: "x" }), cap, period, start, end,
+  const form = el("form", { className: "row" }, [cat, mult, el("span", { textContent: "x" }), cap, period,
+    el("label", {}, ["From ", start]), el("label", {}, ["to ", end]),
     el("button", { textContent: "Add rule" })]);
   form.onsubmit = (e) => {
     e.preventDefault();
     call(`/api/cards/${card.id}/rules`, { method: "POST", body: {
-      match_category: cat.value || null, multiplier: mult.value, cap: cap.value || null,
+      match_category: plaidCode(cat.value) || null, multiplier: mult.value, cap: cap.value || null,
       cap_period: period.value || null, start_date: start.value || null, end_date: end.value || null,
     }}, "Rule added").catch(() => {});
   };
@@ -79,7 +80,7 @@ function renderCard(card) {
   accountOptions(acct, card.account_id);
   acct.onchange = () => call(`/api/cards/${card.id}`, { method: "PATCH",
     body: acct.value ? { account_id: Number(acct.value) } : { unlink_account: true } }, "Saved").catch(() => {});
-  const del = el("button", { textContent: "Delete card" });
+  const del = el("button", { className: "danger", textContent: "Delete card" });
   del.onclick = () => { if (confirm(`Delete ${card.name} and its rules?`)) call(`/api/cards/${card.id}`, { method: "DELETE" }, "Card deleted").catch(() => {}); };
 
   const rules = el("ul");
@@ -91,7 +92,7 @@ function renderCard(card) {
   }
   const meta = `${card.issuer ? card.issuer + " · " : ""}${card.cents_per_point_x100 / 100}¢ per point · annual fee ${money(card.annual_fee_cents)}`;
   return el("div", { className: "card" }, [
-    el("div", { className: "row" }, [el("strong", { textContent: card.name }), el("span", { className: "muted", textContent: meta }),
+    el("div", { className: "row" }, [el("strong", { style: "font-size:1.1rem", textContent: card.name }), el("span", { className: "muted", textContent: meta }),
       el("span", { style: "flex:1" }), acct, del]),
     rules,
     ruleForm(card),
@@ -103,7 +104,7 @@ async function load() {
     const [{ cards, accounts: accts }, { plaid_categories }] = await Promise.all([api("/api/cards"), api("/api/rules")]);
     accounts = accts;
     accountOptions(document.getElementById("cAccount"), null);
-    document.getElementById("plaidCats").replaceChildren(...plaid_categories.map((p) => el("option", { value: p })));
+    document.getElementById("plaidCats").replaceChildren(...plaidOptions(plaid_categories));
     const box = document.getElementById("cards");
     box.replaceChildren(...cards.map(renderCard));
     if (!cards.length) box.append(el("p", { className: "muted", textContent: "No cards yet." }));

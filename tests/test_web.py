@@ -60,6 +60,14 @@ class WebTests(unittest.TestCase):
         res = self.client.get("/api/items", headers={"Host": "attacker.example"})
         self.assertEqual(res.status_code, 400)
 
+    def test_browsers_recheck_files_and_never_store_data(self):
+        # Without this, an update can pair a new page with an old saved script.
+        for path in ("/", "/static/app.js", "/static/app.css"):
+            self.assertEqual(self.client.get(path).headers.get("cache-control"), "no-cache", path)
+        self.assertEqual(self.client.get("/api/items").headers.get("cache-control"), "no-store")
+        etag = self.client.get("/static/app.js").headers["etag"]
+        self.assertEqual(self.client.get("/static/app.js", headers={"If-None-Match": etag}).status_code, 304)
+
     def test_api_docs_disabled(self):
         self.assertEqual(self.client.get("/docs").status_code, 404)
 

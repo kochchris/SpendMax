@@ -1,27 +1,45 @@
 // Shared helpers for SpendMax pages. Build DOM with textContent only:
 // merchant and institution names come from outside and must never be HTML.
 
+// [path, label, icon as 20x20 stroke paths]
 const NAV = [
-  ["/", "Budget"], ["/transactions", "Transactions"], ["/categories", "Categories"],
-  ["/cards", "Cards"], ["/rewards", "Rewards"], ["/link", "Accounts"],
+  ["/", "Overview", "M3 9.5 10 3.5l7 6M5 8.5V16h10V8.5"],
+  ["/budget", "Budget", "M10 3v7l5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z"],
+  ["/transactions", "Transactions", "M4 6h12M4 10h12M4 14h8"],
+  ["/categories", "Categories", "M3.5 3.5h6l7 7-6 6-7-7ZM6.8 6.8h.01"],
+  ["/cards", "Cards", "M3 5.5h14v9H3ZM3 8.5h14M5.5 12h3"],
+  ["/rewards", "Rewards", "m10 3 2.1 4.4 4.9.6-3.6 3.3.9 4.8-4.3-2.4-4.3 2.4.9-4.8L3 8l4.9-.6Z"],
+  ["/link", "Accounts", "M3 8 10 4l7 4ZM5 8v6M10 8v6M15 8v6M3 16h14"],
 ];
 
+function icon(path) {
+  const ns = "http://www.w3.org/2000/svg";
+  const root = document.createElementNS(ns, "svg");
+  root.setAttribute("viewBox", "0 0 20 20");
+  root.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(ns, "path");
+  p.setAttribute("d", path);
+  root.append(p);
+  return root;
+}
+
 function renderNav() {
-  const nav = document.createElement("nav");
-  const inner = el("div", { className: "inner" }, [el("span", { className: "brand", textContent: "SpendMax" })]);
-  for (const [href, label] of NAV) {
-    inner.append(el("a", { href, textContent: label, className: location.pathname === href ? "active" : "" }));
+  const nav = el("nav", {}, [el("span", { className: "brand", textContent: "SpendMax" })]);
+  for (const [href, label, path] of NAV) {
+    const link = el("a", { href }, [icon(path), label]);
+    if (location.pathname === href) { link.className = "active"; link.setAttribute("aria-current", "page"); }
+    nav.append(link);
   }
-  inner.append(el("span", { className: "spacer" }));
   const badge = el("span", { className: "tag" });
-  inner.append(badge);
+  nav.append(el("span", { className: "spacer" }), badge);
   api("/api/status").then(({ plaid_env }) => {
     badge.textContent = plaid_env === "production" ? "LIVE" : "SANDBOX";
     badge.className = plaid_env === "production" ? "tag live" : "tag";
   }).catch(() => {});
-  nav.append(inner);
   document.body.prepend(nav);
-  document.body.append(el("div", { id: "toast" }));
+  const toastBox = el("div", { id: "toast" });
+  toastBox.setAttribute("role", "status");
+  document.body.append(toastBox);
 }
 
 function el(tag, props = {}, children = []) {
@@ -60,8 +78,31 @@ function moneyInput(cents) {
   return `${cents < 0 ? "-" : ""}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, "0")}`;
 }
 
-function signClass(cents) {
-  return cents < 0 ? "neg" : cents > 0 ? "pos" : "muted";
+// Plaid codes <-> readable names: FOOD_AND_DRINK_GROCERIES <-> "Food and drink: Groceries".
+const PLAID_PRIMARY = ["BANK_FEES", "ENTERTAINMENT", "FOOD_AND_DRINK", "GENERAL_MERCHANDISE", "GENERAL_SERVICES",
+  "GOVERNMENT_AND_NON_PROFIT", "HOME_IMPROVEMENT", "INCOME", "LOAN_PAYMENTS", "MEDICAL", "PERSONAL_CARE",
+  "RENT_AND_UTILITIES", "TRANSFER_IN", "TRANSFER_OUT", "TRANSPORTATION", "TRAVEL"];
+
+function plaidLabel(code) {
+  if (!code) return "";
+  const words = (c) => { const t = c.toLowerCase().replaceAll("_", " "); return (t.charAt(0).toUpperCase() + t.slice(1)).replace(/\b(tv|atm)\b/gi, (w) => w.toUpperCase()); };
+  const primary = PLAID_PRIMARY.find((p) => code === p || code.startsWith(p + "_"));
+  if (!primary || code === primary) return words(code);
+  return `${words(primary)}: ${words(code.slice(primary.length + 1))}`;
+}
+
+// Accepts a readable name or a raw code.
+function plaidCode(text) {
+  return text.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function plaidOptions(codes) {
+  return codes.map((c) => el("option", { value: plaidLabel(c) }));
+}
+
+function shortDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 let toastTimer;
@@ -104,11 +145,44 @@ function shiftMonth(month, delta) {
 // Month switcher: ‹ December 2026 ›
 function monthSwitcher(month, onChange) {
   const label = el("strong", { textContent: monthLabel(month) });
-  return el("div", { className: "row" }, [
+  return el("div", { className: "switcher" }, [
     el("button", { textContent: "‹", title: "Previous month", onclick: () => onChange(shiftMonth(month, -1)) }),
     label,
     el("button", { textContent: "›", title: "Next month", onclick: () => onChange(shiftMonth(month, 1)) }),
   ]);
+}
+
+// --- notices shared by the Overview and Budget pages ---
+
+function setupNotices(categories, items, reload) {
+  const out = [];
+  if (!items.length) out.push(el("div", { className: "notice" }, [
+    "Welcome! Start by linking a bank account. ", el("a", { href: "/link", textContent: "Go to Accounts →" })]));
+  if (!categories.length) {
+    const btn = el("button", { className: "primary", textContent: "Create default categories" });
+    btn.onclick = async () => {
+      try { await api("/api/categories/seed", { method: "POST" }); toast("Default categories created"); reload(); }
+      catch (e) { toast(e.message, true); }
+    };
+    out.push(el("div", { className: "notice" }, [
+      el("p", { textContent: "No categories yet. Start with a default set that sorts your transactions for you (you can edit everything), or build your own on the Categories page.", style: "margin-top:0" }), btn]));
+  }
+  return out;
+}
+
+function syncProblemNotices(items) {
+  const broken = items.filter((i) => i.last_sync_error);
+  if (!broken.length) return [];
+  return [el("div", { className: "notice" }, [
+    `Sync problem with ${broken.map((i) => i.institution_name || "an institution").join(", ")}. `,
+    el("a", { href: "/link", textContent: "Fix on the Accounts page →" })])];
+}
+
+function uncategorizedNotice(b, month) {
+  const n = b.uncategorized_count;
+  return el("div", { className: "notice" }, [
+    `${n} uncategorized transaction${n > 1 ? "s" : ""} (${money(-b.uncategorized_cents)}) this month ${n > 1 ? "aren't" : "isn't"} in the budget yet. `,
+    el("a", { href: `/transactions?month=${month}&uncategorized=1`, textContent: "Categorize →" })]);
 }
 
 async function syncNow(button) {

@@ -31,7 +31,7 @@ log = logging.getLogger("spendmax.web")
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 STATIC_DIR = Path(__file__).parent / "static"
-PAGES = {"/": "budget.html", "/transactions": "transactions.html",
+PAGES = {"/": "overview.html", "/budget": "budget.html", "/transactions": "transactions.html",
          "/categories": "categories.html", "/cards": "cards.html",
          "/rewards": "rewards.html", "/link": "link.html"}
 
@@ -126,6 +126,15 @@ def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> Fast
         if request.method not in SAFE_METHODS and (reason := cross_site_reason(request)):
             return JSONResponse({"detail": reason}, status_code=403)
         return await call_next(request)
+
+    @app.middleware("http")
+    async def set_cache_rules(request: Request, call_next):
+        """Pages and scripts are rechecked on every load, so an update never mixes
+        old and new files. API responses hold financial data: never stored."""
+        response = await call_next(request)
+        is_api = request.url.path.startswith("/api/")
+        response.headers["Cache-Control"] = "no-store" if is_api else "no-cache"
+        return response
 
     # Added last so it runs first: unknown Host headers never reach a route.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
