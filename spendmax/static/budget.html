@@ -24,10 +24,18 @@
     <tbody id="lines"></tbody>
   </table></div>
 
+  <h2 id="payments">Card payments</h2>
+  <p class="muted">Cash set aside to pay each card. Buying something on a card moves money here from its category, and paying the card
+    uses it up. To pay off older debt, assign money here. For cards that aren't linked, only payments are visible, so assign what you pay.</p>
+  <div class="panel"><table>
+    <thead><tr><th>Card</th><th class="num">Assigned</th><th class="num">Purchases less payments</th><th class="num">Set aside</th></tr></thead>
+    <tbody id="paymentLines"></tbody>
+  </table></div>
+
   <h2>Budget start</h2>
   <div class="card">
-    <p class="muted" style="margin-top:0">Months before the start month are ignored. Starting funds are the cash you had on hand
-      when you started budgeting; they count toward "Ready to assign".</p>
+    <p class="muted" style="margin-top:0">Months before the start month are ignored. Starting funds are the cash in your bank
+      accounts at the start of that month. Don't subtract card balances.</p>
     <form id="startForm" class="row">
       <label>Start month <input type="month" id="startMonth"></label>
       <label>Starting funds $ <input class="money" id="startFunds" inputmode="decimal" placeholder="0.00"></label>
@@ -69,21 +77,23 @@ function renderStats(b) {
 // Same month and categories: update the numbers in place, so the field you're
 // typing in keeps its focus and text. Otherwise rebuild the table.
 function renderLines(b) {
-  const key = JSON.stringify([b.month, b.lines.map((l) => [l.id, l.name, l.group_name])]);
-  if (key !== table.key) table = { key, rows: buildRows(b) };
+  const key = JSON.stringify([b.month, [b.lines, b.payments].map((ls) => ls.map((l) => [l.id, l.name, l.group_name]))]);
+  if (key !== table.key) table = { key, rows: new Map([...buildRows(b.month, b.lines, "lines", "No expense categories."),
+    ...buildRows(b.month, b.payments, "paymentLines", "No credit cards linked yet.")]) };
   for (const line of b.lines) updateRow(table.rows.get(line.id), line);
+  for (const line of b.payments) updatePayment(table.rows.get(line.id), line);
 }
 
-function buildRows(b) {
-  const body = document.getElementById("lines");
+function buildRows(forMonth, lines, bodyId, emptyText) {
+  const body = document.getElementById(bodyId);
   const rows = new Map();
   body.replaceChildren();
-  if (!b.lines.length) {
-    body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: "No expense categories." })]));
+  if (!lines.length) {
+    body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: emptyText })]));
   }
   let group;
-  for (const line of b.lines) {
-    if (line.group_name !== group) {
+  for (const line of lines) {
+    if (bodyId === "lines" && line.group_name !== group) {
       group = line.group_name;
       body.append(el("tr", { className: "group" }, [el("td", { colSpan: 4, textContent: group || "Ungrouped" })]));
     }
@@ -91,7 +101,7 @@ function buildRows(b) {
     input.dataset.saved = input.value;
     input.addEventListener("change", () => {
       const value = input.value;
-      saving = saving.then(() => saveAssigned(b.month, line.id, input, value));
+      saving = saving.then(() => saveAssigned(forMonth, line.id, input, value));
     });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
     const row = { input, progress: el("div"), activity: el("td"), available: el("td") };
@@ -103,18 +113,33 @@ function buildRows(b) {
   return rows;
 }
 
-function updateRow({ input, progress, activity, available }, line) {
+function refreshInput(input, line) {
   if (input !== document.activeElement && input.value === input.dataset.saved) {
     input.value = input.dataset.saved = moneyInput(line.assigned);
   }
+}
+
+function showAvailable(cell, line, warning) {
+  const over = line.available < 0;
+  cell.className = `num ${over ? "neg" : line.available ? "" : "muted"}`;
+  cell.replaceChildren(...(over ? [el("span", { className: "tag over", textContent: warning }), " "] : []), money(line.available));
+}
+
+function updatePayment({ input, activity, available }, line) {
+  refreshInput(input, line);
+  Object.assign(activity, { className: `num ${line.activity ? "" : "muted"}`, textContent: money(line.activity, { sign: true }) });
+  showAvailable(available, line, "⚠ Short");
+}
+
+function updateRow({ input, progress, activity, available }, line) {
+  refreshInput(input, line);
   const spent = -line.activity;
   const funded = line.available + spent;  // carried over + assigned this month
   const over = line.available < 0;
   progress.replaceChildren(meter(over ? 1 : funded > 0 ? spent / funded : 0,
     { over, label: `${money(spent)} spent of ${money(funded)}` }));
   Object.assign(activity, { className: `num ${spent < 0 ? "pos" : spent ? "" : "muted"}`, textContent: money(spent) });
-  available.className = `num ${over ? "neg" : line.available ? "" : "muted"}`;
-  available.replaceChildren(...(over ? [el("span", { className: "tag over", textContent: "⚠ Overspent" }), " "] : []), money(line.available));
+  showAvailable(available, line, "⚠ Overspent");
 }
 
 // `forMonth` is the month the field was drawn for, even if you've moved on since.

@@ -6,6 +6,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Protocol
 
+from spendmax.categories import ensure_payment_buckets
 from spendmax.db import transaction
 from spendmax.errors import NotFound
 from spendmax.plaid_gateway import AccountInfo, PlaidError
@@ -50,6 +51,7 @@ def save_item(conn: sqlite3.Connection, gateway: Gateway, public_token: str) -> 
             (institution_name, item_id),
         )
         upsert_accounts(conn, item_id, accounts)
+        ensure_payment_buckets(conn)
 
     return LinkedItem(item_id, institution_name, [a.name for a in accounts])
 

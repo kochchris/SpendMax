@@ -128,6 +128,29 @@ MIGRATIONS: list[str] = [
     ALTER TABLE plaid_items ADD COLUMN last_synced_at TEXT;
     ALTER TABLE plaid_items ADD COLUMN last_sync_error TEXT;
     """,
+    # 4: card payment buckets and merchant rules. A bucket is a category with
+    # is_payment = 1 (and excluded = 1); card_account_id is its linked card,
+    # NULL for a card SpendMax can't see. Merchant rules start as drafts.
+    """
+    ALTER TABLE categories ADD COLUMN is_payment INTEGER NOT NULL DEFAULT 0
+        CHECK (is_payment IN (0, 1));
+    ALTER TABLE categories ADD COLUMN card_account_id INTEGER
+        REFERENCES accounts(id) ON DELETE SET NULL;
+    CREATE UNIQUE INDEX categories_card_account ON categories(card_account_id);
+
+    CREATE TABLE merchant_rules (
+        id          INTEGER PRIMARY KEY,
+        match_on    TEXT NOT NULL CHECK (match_on IN ('name', 'bank')),
+        pattern     TEXT NOT NULL,
+        direction   TEXT NOT NULL CHECK (direction IN ('any', 'in', 'out')),
+        scope       TEXT NOT NULL CHECK (scope IN ('any', 'cash', 'card')),
+        action      TEXT NOT NULL CHECK (action IN ('category', 'review', 'payment')),
+        category_id INTEGER REFERENCES categories(id) ON DELETE CASCADE,
+        active      INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0, 1)),
+        CHECK ((action = 'category') = (category_id IS NOT NULL)),
+        UNIQUE (match_on, pattern, direction, scope, active)
+    ) STRICT;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

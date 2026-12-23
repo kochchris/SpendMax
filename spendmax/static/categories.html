@@ -11,14 +11,15 @@
 <main>
   <h1>Categories</h1>
   <p class="muted"><b>Expense</b> categories get money assigned. <b>Income</b> funds "Ready to assign".
-    <b>Not budgeted</b> is for transfers and card payments, which would otherwise count twice.</p>
+    <b>Not budgeted</b> is for transfers between your accounts. <b>Card payment</b>
+    holds the money set aside to pay a card, and each linked card gets one automatically.</p>
 
   <div class="card">
     <form id="newCat" class="row">
       <input id="newName" placeholder="New category name" required maxlength="60">
       <input id="newGroup" placeholder="Group (optional)" maxlength="60" list="groups">
       <datalist id="groups"></datalist>
-      <select id="newKind"><option value="expense">Expense</option><option value="income">Income</option><option value="excluded">Not budgeted</option></select>
+      <select id="newKind"><option value="expense">Expense</option><option value="income">Income</option><option value="excluded">Not budgeted</option><option value="payment">Payment to an unlinked card</option></select>
       <button class="primary">Add</button>
     </form>
   </div>
@@ -27,9 +28,10 @@
     <tbody id="cats"></tbody>
   </table></div>
 
-  <h2>Rules</h2>
+  <h2>Bank category rules</h2>
   <p class="muted">Your bank data comes with its own categories, and rules sort them into yours. A rule for
-    <b>Food and drink</b> covers everything under it; a more specific rule, like <b>Food and drink: Groceries</b>, wins. Changing a rule re-categorizes every transaction you haven't pinned by hand.</p>
+    <b>Food and drink</b> covers everything under it; a more specific rule, like <b>Food and drink: Groceries</b>, wins.
+    <a href="/rules">Merchant rules</a> come first. Changing a rule re-categorizes every transaction you haven't pinned by hand.</p>
   <div class="card">
     <form id="newRule" class="row">
       <input id="ruleKey" placeholder="Bank's category, e.g. Food and drink: Coffee" list="plaidCats" required size="40">
@@ -46,7 +48,7 @@
 </main>
 
 <script>
-const KIND_LABEL = { expense: "Expense", income: "Income", excluded: "Not budgeted" };
+const KIND_LABEL = { expense: "Expense", income: "Income", excluded: "Not budgeted", payment: "Card payment" };
 let categories = [];
 
 async function patch(id, body) {
@@ -62,6 +64,22 @@ function editable(value, onSave, placeholder = "") {
   return input;
 }
 
+// After linking a card that already had an unlinked bucket, fold the two together.
+function mergeSelect(c) {
+  const linked = categories.filter((o) => o.card_account_id);
+  const sel = el("select", {}, [el("option", { value: "", textContent: "Now linked? Merge into…" }),
+    ...linked.map((o) => el("option", { value: String(o.id), textContent: o.name }))]);
+  sel.onchange = async () => {
+    const into = linked.find((o) => String(o.id) === sel.value);
+    if (into && confirm(`Merge ${c.name} into ${into.name}? This can't be undone.`)) {
+      try { await api(`/api/categories/${c.id}/merge`, { method: "POST", body: { into_id: into.id } }); toast("Merged"); }
+      catch (e) { toast(e.message, true); }
+    }
+    load();
+  };
+  return sel;
+}
+
 function renderCategories() {
   const body = document.getElementById("cats");
   body.replaceChildren();
@@ -69,17 +87,19 @@ function renderCategories() {
     body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: "No categories yet. Add one above, or create the defaults from the Budget page." })]));
   }
   for (const c of categories) {
-    const kind = el("select", { disabled: c.archived });
+    const kind = el("select", { disabled: c.archived || Boolean(c.card_account_id) });
     for (const k of Object.keys(KIND_LABEL)) kind.append(el("option", { value: k, textContent: KIND_LABEL[k] }));
     kind.value = c.kind;
     kind.onchange = () => patch(c.id, { kind: kind.value });
     const archive = el("button", { textContent: c.archived ? "Restore" : "Archive" });
     archive.onclick = () => patch(c.id, { archived: !c.archived });
+    const actions = c.card_account_id ? [el("span", { className: "muted", textContent: "linked card" })] : [archive];
+    if (c.kind === "payment" && !c.card_account_id) actions.push(" ", mergeSelect(c));
     body.append(el("tr", { className: c.archived ? "muted" : "" }, [
       el("td", {}, [editable(c.name, (v) => patch(c.id, { name: v }))]),
       el("td", {}, [editable(c.group_name, (v) => patch(c.id, { group_name: v }), "Ungrouped")]),
       el("td", {}, [kind]),
-      el("td", {}, [archive]),
+      el("td", {}, actions),
     ]));
   }
   const groups = [...new Set(categories.map((c) => c.group_name).filter(Boolean))];

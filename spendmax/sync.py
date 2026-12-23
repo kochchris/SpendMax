@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from spendmax import db
-from spendmax.categories import apply_rules
+from spendmax.categories import apply_rules, ensure_payment_buckets
 from spendmax.db import transaction
 from spendmax.link import upsert_accounts
 from spendmax.plaid_gateway import AccountInfo, PlaidError, SyncPage, TransactionInfo
@@ -152,7 +152,9 @@ def sync_all(conn: sqlite3.Connection, gateway: Gateway) -> list[SyncResult]:
             " WHERE id = ?",
             (error, error, item["id"]),
         )
-    apply_rules(conn)
+    with transaction(conn):
+        ensure_payment_buckets(conn)
+        apply_rules(conn)
     return results
 
 

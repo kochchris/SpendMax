@@ -17,7 +17,7 @@
     <button id="sync">Sync now</button>
   </div>
   <p class="muted">Pick a category to pin it by hand (<span class="tag">manual</span>); choose "Auto" to hand it back to your
-    <a href="/categories">rules</a>. Positive amounts are money in.</p>
+    <a href="/rules">rules</a>. Positive amounts are money in.</p>
   <div class="panel"><table>
     <thead><tr><th>Date</th><th>Description</th><th>Account</th><th>Bank's category</th><th>Category</th><th class="num">Amount</th></tr></thead>
     <tbody id="rows"></tbody>
@@ -58,7 +58,7 @@ function categorySelect(t) {
   let group;
   let parent = sel;
   for (const c of categories) {
-    const g = c.kind === "expense" ? (c.group_name || "Ungrouped") : c.kind === "income" ? "Income" : "Not budgeted";
+    const g = c.kind === "expense" ? (c.group_name || "Ungrouped") : c.kind === "income" ? "Income" : c.kind === "payment" ? "Card payments" : "Not budgeted";
     if (g !== group) { group = g; parent = el("optgroup", { label: g }); sel.append(parent); }
     parent.append(el("option", { value: String(c.id), textContent: c.name }));
   }

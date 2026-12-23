@@ -18,6 +18,12 @@ web UI on `127.0.0.1`.
   categories to them. Pin any transaction by hand, and rules never override it.
   Archiving a category stops its rules: those transactions become
   uncategorized until you restore it or change the rule.
+- **Merchant rules:** file transactions by merchant name, direction and
+  account type. Add them by hand or import a CSV, preview the result, then
+  apply. Anything unclear is left for you to review.
+- **Card payments:** each card has a bucket of cash set aside to pay it.
+  Purchases on the card fund it, payments draw it down, and "Ready to
+  assign" stays cash only.
 - **Cards and Rewards:** describe each card's earning rules (bonus
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
@@ -118,7 +124,8 @@ spendmax/
   backup.py         owner-only database snapshots
   sync.py           /transactions/sync into SQLite
   categories.py     categories, Plaid-category rules, categorization
-  budget.py         zero-based budget math
+  rules.py          merchant rules: decide, preview, apply
+  budget.py         zero-based budget math, card payment buckets
   rewards.py        reward engine, best card, monthly report
   overview.py       the Overview page's monthly summary
   web.py            FastAPI app, security middleware, link routes

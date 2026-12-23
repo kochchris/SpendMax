@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from spendmax import db, link
+from spendmax import categories, db, link
 from spendmax.errors import NotFound, UserError
 from spendmax.plaid_gateway import PlaidError
 
@@ -32,7 +32,7 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 STATIC_DIR = Path(__file__).parent / "static"
 PAGES = {"/": "overview.html", "/budget": "budget.html", "/transactions": "transactions.html",
-         "/categories": "categories.html", "/cards": "cards.html",
+         "/categories": "categories.html", "/rules": "rules.html", "/cards": "cards.html",
          "/rewards": "rewards.html", "/link": "link.html"}
 
 
@@ -105,10 +105,13 @@ def _item_json(item: link.LinkedItem) -> dict:
 def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> FastAPI:
     from spendmax.routes_budget import router as budget_router
     from spendmax.routes_rewards import router as rewards_router
+    from spendmax.routes_rules import router as rules_router
 
     conn = db.init_db(db_path)
     try:
         db.bind_environment(conn, plaid_env)
+        with db.transaction(conn):
+            categories.ensure_payment_buckets(conn)
     finally:
         conn.close()
 
@@ -158,6 +161,7 @@ def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> Fast
     app.include_router(link_router)
     app.include_router(budget_router)
     app.include_router(rewards_router)
+    app.include_router(rules_router)
     return app
 
 

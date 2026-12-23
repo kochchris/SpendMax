@@ -7,6 +7,7 @@ const NAV = [
   ["/budget", "Budget", "M10 3v7l5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z"],
   ["/transactions", "Transactions", "M4 6h12M4 10h12M4 14h8"],
   ["/categories", "Categories", "M3.5 3.5h6l7 7-6 6-7-7ZM6.8 6.8h.01"],
+  ["/rules", "Rules", "M4 5h7M4 10h12M4 15h5M14 3v4M7 13v4"],
   ["/cards", "Cards", "M3 5.5h14v9H3ZM3 8.5h14M5.5 12h3"],
   ["/rewards", "Rewards", "m10 3 2.1 4.4 4.9.6-3.6 3.3.9 4.8-4.3-2.4-4.3 2.4.9-4.8L3 8l4.9-.6Z"],
   ["/link", "Accounts", "M3 8 10 4l7 4ZM5 8v6M10 8v6M15 8v6M3 16h14"],
@@ -158,7 +159,7 @@ function setupNotices(categories, items, reload) {
   const out = [];
   if (!items.length) out.push(el("div", { className: "notice" }, [
     "Welcome! Start by linking a bank account. ", el("a", { href: "/link", textContent: "Go to Accounts →" })]));
-  if (!categories.length) {
+  if (!categories.some((c) => c.kind !== "payment")) {
     const btn = el("button", { className: "primary", textContent: "Create default categories" });
     btn.onclick = async () => {
       try { await api("/api/categories/seed", { method: "POST" }); toast("Default categories created"); reload(); }
