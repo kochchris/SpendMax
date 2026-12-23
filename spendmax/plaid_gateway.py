@@ -151,6 +151,10 @@ class PlaidGateway:
         """Revoke the access token at Plaid (also ends per-Item billing)."""
         self._call(self._client.item.remove, access_token=access_token)
 
+    def rotate_access_token(self, access_token: str) -> str:
+        """A new token for the same Item. The old one stops working immediately."""
+        return self._call(self._client.item.invalidate_access_token, access_token=access_token).new_access_token
+
     def exchange_public_token(self, public_token: str) -> tuple[str, str]:
         """Returns (access_token, plaid_item_id)."""
         resp = self._call(self._client.item.exchange_public_token, public_token=public_token)

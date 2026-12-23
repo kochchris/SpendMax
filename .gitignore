@@ -13,6 +13,7 @@ CLAUDE.md
 *.db-shm
 backups/
 private/
+december-categorization-rules.md
 
 # Python
 __pycache__/

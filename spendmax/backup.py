@@ -1,8 +1,8 @@
 """Snapshot the database: `python -m spendmax.backup [--keep N]`.
 
 Uses SQLite's online backup API, so it's safe while the app is running.
-Backups contain Plaid access tokens: they're written owner-only (0600) to
-backups/, which is gitignored. Keep them off shared or synced folders.
+Backups contain Plaid access tokens: they're written owner-only (0600) to a
+backups folder next to the database. Keep them off shared or synced folders.
 """
 
 from __future__ import annotations
@@ -15,14 +15,13 @@ from pathlib import Path
 
 from spendmax import db
 
-BACKUP_DIR = Path("backups")
 
-
-def backup(source: str | os.PathLike[str], dest_dir: Path = BACKUP_DIR, keep: int = 10,
+def backup(source: str | os.PathLike[str], dest_dir: Path | None = None, keep: int = 10,
            now: dt.datetime | None = None) -> Path:
     source = Path(source)
     if not source.exists():
         raise FileNotFoundError(f"no database at {source}")
+    dest_dir = dest_dir or source.parent / "backups"
     dest_dir.mkdir(mode=0o700, exist_ok=True)
     stamp = (now or dt.datetime.now()).strftime("%Y%m%d-%H%M%S")
     dest = dest_dir / f"{source.stem}-{stamp}.db"

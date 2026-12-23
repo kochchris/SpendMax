@@ -18,9 +18,10 @@ import os
 import sqlite3
 from pathlib import Path
 
-DEFAULT_DB_PATH = "spendmax.db"
+from spendmax.config import data_dir
+
 # Sandbox and real data never share a file: tokens from one environment
-# are meaningless (and confusing) in the other.
+# are meaningless (and confusing) in the other. Both live in data_dir().
 DEFAULT_DB_PATHS = {"sandbox": "spendmax.db", "production": "spendmax-live.db"}
 
 
@@ -156,6 +157,10 @@ MIGRATIONS: list[str] = [
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
+def db_path_for(plaid_env: str) -> str:
+    return os.environ.get("SPENDMAX_DB") or str(data_dir() / DEFAULT_DB_PATHS[plaid_env])
+
+
 def connect(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
     """Open the database with foreign keys on and dict-like rows.
 
@@ -166,7 +171,7 @@ def connect(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
     same-thread check is off. Never share a connection between requests.
     """
     if path is None:
-        path = os.environ.get("SPENDMAX_DB", DEFAULT_DB_PATH)
+        path = db_path_for("sandbox")
     conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -231,18 +236,16 @@ def init_db(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
     """Connect and bring the schema up to date. The file is owner-only (0600):
     it holds Plaid access tokens."""
     if path is None:
-        path = os.environ.get("SPENDMAX_DB", DEFAULT_DB_PATH)
+        path = db_path_for("sandbox")
     if str(path) != ":memory:":
+        if Path(path).parent == data_dir():
+            data_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
         # Owner-only before SQLite writes anything; chmod covers existing files.
         os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
         os.chmod(path, 0o600)
     conn = connect(path)
     migrate(conn)
     return conn
-
-
-def db_path_for(plaid_env: str) -> str:
-    return os.environ.get("SPENDMAX_DB") or DEFAULT_DB_PATHS[plaid_env]
 
 
 def bind_environment(conn: sqlite3.Connection, plaid_env: str) -> None:
@@ -273,7 +276,9 @@ def open_for(plaid_env: str) -> sqlite3.Connection:
 
 
 if __name__ == "__main__":
-    target = os.environ.get("SPENDMAX_DB", DEFAULT_DB_PATH)
+    from spendmax.config import load_config
+
+    target = db_path_for(load_config().plaid_env)
     c = init_db(target)
     try:
         print(f"{Path(target).resolve()}: schema v{schema_version(c)}")
