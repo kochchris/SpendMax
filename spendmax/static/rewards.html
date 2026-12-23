@@ -20,10 +20,10 @@
       <button class="primary">Rank my cards</button>
     </form>
     <table id="bestTable" style="margin-top:.75rem; display:none">
-      <thead><tr><th>Card</th><th class="num">Rate</th><th class="num">Return</th><th class="num">Value</th></tr></thead>
+      <thead><tr><th>Card</th><th>Math</th><th class="num">Return</th><th class="num">Value</th></tr></thead>
       <tbody id="best"></tbody>
     </table>
-    <p class="muted" style="margin-bottom:0">Takes caps you've already used this period into account.</p>
+    <p class="muted" style="margin-bottom:0">Counts caps you've already used this period. Cards charging you interest go last, whatever they earn.</p>
   </div>
 
   <div class="toolbar" style="margin-top:2rem">
@@ -46,9 +46,14 @@ async function rankCards(e) {
     body.replaceChildren();
     document.getElementById("bestTable").style.display = ranking.length ? "" : "none";
     if (!ranking.length) toast("Add cards on the Cards page first", true);
+    const math = (r) => r.math.map((p) => `${money(p.amount_cents)} × ${p.multiplier_x100 / 100}x`).join(" + ");
+    const sub = (textContent, cls = "") => el("div", { className: `sub ${cls}`, textContent });
     ranking.forEach((r, i) => body.append(el("tr", {}, [
-      el("td", {}, [el("span", { textContent: r.card_name }), ...(i === 0 ? [" ", el("span", { className: "tag", textContent: "best" })] : [])]),
-      el("td", { className: "num", textContent: `${r.multiplier_x100 / 100}x` }),
+      el("td", {}, [el("span", { textContent: r.card_name }),
+        ...(i === 0 && !r.accruing_interest ? [" ", el("span", { className: "tag", textContent: "best" })] : []),
+        r.accruing_interest ? sub(`Interest outweighs rewards (${r.interest_reason})`, "neg") : sub(r.interest_reason),
+        ...(r.to_confirm ? [sub(`Confirm: ${r.to_confirm}`)] : [])]),
+      el("td", { textContent: `${r.math.length > 1 ? `(${math(r)})` : math(r)} × ${r.cents_per_point_x100 / 100}¢` }),
       el("td", { className: "num", textContent: `${(r.return_bps / 100).toFixed(2)}%` }),
       el("td", { className: "num", textContent: money(r.value_cents) }),
     ])));
