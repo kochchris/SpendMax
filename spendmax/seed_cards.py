@@ -5,7 +5,8 @@
 
 The file is a list of cards. Keep it outside the project folder: it's personal.
     {"name": "...", "issuer": "...", "account_id": 1, "annual_fee": "0", "cents_per_point": "1",
-     "promo_end_date": "2027-01-31", "to_confirm": "what still needs checking",
+     "apr": "27.49", "promo_end_date": "2027-01-31", "to_confirm": "what still needs checking",
+     "interest": "yes",   (is it charging you interest? "yes" or "no"; leave out to work it out from the data)
      "rules": [{"category": "TRANSPORTATION_GAS", "rate": "3", "cap": "6000", "period": "year"}, {"rate": "1"}]}
 """
 
@@ -21,7 +22,9 @@ from spendmax import db, rewards
 from spendmax.errors import NotFound, UserError
 from spendmax.money import to_cents
 
-CARD_KEYS = {"name", "issuer", "account_id", "annual_fee", "cents_per_point", "promo_end_date", "to_confirm", "rules"}
+CARD_KEYS = {"name", "issuer", "account_id", "annual_fee", "cents_per_point", "apr", "promo_end_date",
+             "interest", "to_confirm", "rules"}
+INTEREST = {None: None, "yes": 1, "no": 0}
 RULE_KEYS = {"category", "rate", "cap", "period", "start_date", "end_date"}
 
 
@@ -37,7 +40,11 @@ def seed(conn: sqlite3.Connection, cards: list[dict]) -> list[int]:
                 raise UserError(f"{spec['name']}: account {account_id} is not a linked credit card")
             card_id = rewards.create_card(conn, spec["name"], spec.get("issuer"), account_id,
                                           to_cents(spec.get("annual_fee", "0")), to_cents(spec.get("cents_per_point", "1")))
-            rewards.update_card(conn, card_id, promo_end_date=spec.get("promo_end_date"), to_confirm=spec.get("to_confirm"))
+            if spec.get("interest") not in INTEREST:
+                raise UserError(f"{spec['name']}: interest must be yes or no")
+            rewards.update_card(conn, card_id, promo_end_date=spec.get("promo_end_date"), to_confirm=spec.get("to_confirm"),
+                                apr_x100=to_cents(spec["apr"]) if spec.get("apr") else None,
+                                interest_override=INTEREST[spec.get("interest")])
             for r in spec.get("rules", []):
                 _check_keys(r, RULE_KEYS)
                 rewards.add_rule(conn, card_id, r.get("category"), to_cents(r["rate"]),
@@ -68,10 +75,12 @@ def describe(card: dict) -> str:
     dollars = lambda cents: f"${cents / 100:,.2f}"
     lines = [f"{card['name']} [{card['account_name'] or 'not linked'}]"
              f"  fee {dollars(card['annual_fee_cents'])}, {card['cents_per_point_x100'] / 100:g}¢/point"
+             + (f", {card['apr_x100'] / 100:g}% APR" if card["apr_x100"] is not None else "")
              + (f", 0% until {card['promo_end_date']}" if card["promo_end_date"] else "")]
     for r in card["rules"]:
         cap = f" up to {dollars(r['cap_cents'])}/{r['cap_period']}" if r["cap_cents"] else ""
         lines.append(f"    {r['multiplier_x100'] / 100:g}x {r['match_category'] or 'everything else'}{cap}")
+    lines.append(f"    {'RANKED LAST' if card['accruing_interest'] else 'ranked normally'}: {card['interest_reason']}")
     if card["to_confirm"]:
         lines.append(f"    CONFIRM: {card['to_confirm']}")
     return "\n".join(lines)

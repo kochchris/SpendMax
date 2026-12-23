@@ -20,7 +20,7 @@ DAY = "2026-12-10"
 CARDS = [AccountInfo(f"acct-{n}", f"Fake Card {n}", None, "credit", "credit card") for n in (1, 2, 3)]
 FAKE_SPEC = [
     {"name": "Fake Gas Card", "issuer": "Test Bank", "account_id": 1, "annual_fee": "95", "cents_per_point": "0.6",
-     "promo_end_date": "2027-05-26", "to_confirm": "the annual fee",
+     "apr": "27.49", "interest": "no", "promo_end_date": "2027-05-26", "to_confirm": "the annual fee",
      "rules": [{"category": "TRANSPORTATION_GAS", "rate": "5", "cap": "500", "period": "month"}, {"rate": "1"}]},
     {"name": "Fake Unlinked", "rules": [{"rate": "1.5"}]},
 ]
@@ -130,10 +130,11 @@ class SeedTests(CardCase):
                          (9500, 60, "2027-05-26", "the annual fee"))
         self.assertEqual([(r["match_category"], r["multiplier_x100"], r["cap_cents"]) for r in gas["rules"]],
                          [("TRANSPORTATION_GAS", 500, 50000), (None, 100, None)])
-        self.assertIsNone(unlinked["account_id"])
+        self.assertEqual((gas["apr_x100"], gas["interest_override"]), (2749, 0))
+        self.assertEqual((unlinked["account_id"], unlinked["apr_x100"], unlinked["interest_override"]), (None, None, None))
 
     def test_seed_is_all_or_nothing(self):
-        for bad in ({"name": "Fake Unlinked"}, {"name": "X", "account_id": 99}, {"name": "X", "aprr": "1"},
+        for bad in ({"name": "Fake Unlinked"}, {"name": "X", "account_id": 99}, {"name": "X", "aprr": "1"}, {"name": "X", "interest": "maybe"},
                     {"name": "X", "rules": [{"rate": "1", "cap": "5"}]}):
             with self.subTest(bad=bad), self.assertRaises(UserError):
                 seed_cards.seed(self.conn, FAKE_SPEC + [bad])
