@@ -9,6 +9,7 @@ Prints where the problem is, never the secret itself. Standard library only.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from spendmax.config import ConfigError, data_dir, parse_env_file  # noqa: E402
 
 PRIVATE_PATHS = re.compile(
-    r"(^|/)\.env($|\.)|\.(db|sqlite3?)(-(journal|wal|shm))?$|(^|/)(backups|private)/|categorization-rules\.md$", re.I)
+    r"(^|/)\.env($|\.)|\.(db|sqlite3?)(-(journal|wal|shm))?$|-tokens\.(json|lock)$|(^|/)(backups|private)/|categorization-rules\.md$", re.I)
 ALLOWED_PATHS = {".env.example"}
 UUID = rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PATTERNS = {
@@ -39,15 +40,22 @@ def real_secrets() -> set[bytes]:
     home, found = data_dir(), set()
     env = parse_env_file(home / ".env")
     found |= {env[k] for k in ("PLAID_SECRET", "PLAID_CLIENT_ID") if env.get(k)}
+    stores = set(home.glob("*-tokens.json"))
     paths = set(home.glob("*.db"))
     if os.environ.get("SPENDMAX_DB"):
-        paths.add(Path(os.environ["SPENDMAX_DB"]))
+        path = Path(os.environ["SPENDMAX_DB"])
+        paths.add(path)
+        stores.add(path.with_name(f"{path.stem}-tokens.json"))
+    for store in stores:
+        if store.is_file():
+            found |= set(json.loads(store.read_text()).values())
     for path in paths:
         if not path.is_file():
             continue
         conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
         try:
-            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'plaid_items'").fetchone():
+            # Databases from before schema v8 still hold their tokens.
+            if conn.execute("SELECT 1 FROM pragma_table_info('plaid_items') WHERE name = 'access_token'").fetchone():
                 found |= {r[0] for r in conn.execute("SELECT access_token FROM plaid_items")}
         finally:
             conn.close()
@@ -76,7 +84,7 @@ def staged_files() -> dict[str, bytes]:
 def main() -> int:
     try:
         found = problems(staged_files(), real_secrets())
-    except (ConfigError, sqlite3.Error, OSError, subprocess.CalledProcessError) as err:
+    except (ConfigError, sqlite3.Error, OSError, ValueError, subprocess.CalledProcessError) as err:
         print(f"Commit blocked: the secret check couldn't run ({type(err).__name__}).", file=sys.stderr)
         return 1
     if not found:

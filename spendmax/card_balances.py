@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import sqlite3
 
+from spendmax import tokens
 from spendmax.plaid_gateway import PlaidError
 
 INTEREST_DAYS = 45  # a monthly statement plus some slack
@@ -19,11 +20,11 @@ def refresh(conn: sqlite3.Connection, gateway, today: str | None = None) -> dict
     today = today or dt.date.today().isoformat()
     updated, errors = 0, []
     items = conn.execute(
-        "SELECT DISTINCT i.id, i.institution_name, i.access_token FROM plaid_items i"
+        "SELECT DISTINCT i.id, i.institution_name, i.plaid_item_id FROM plaid_items i"
         " JOIN accounts a ON a.item_id = i.id JOIN cards c ON c.account_id = a.id ORDER BY i.id").fetchall()
     for item in items:
         try:
-            balances = gateway.get_card_balances(item["access_token"])
+            balances = gateway.get_card_balances(tokens.get(conn, item["plaid_item_id"]))
         except PlaidError as err:
             errors.append({"institution_name": item["institution_name"], "error": err.code})
             continue

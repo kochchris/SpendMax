@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-from spendmax import backup, config, db, link, rotate_tokens
+from spendmax import backup, config, db, link, rotate_tokens, sync, tokens
 from spendmax.errors import NotFound
 from spendmax.plaid_gateway import PlaidError
 from tests.fakes import FakeGateway
@@ -63,11 +63,12 @@ class RotateTests(HomeCase):
         self.addCleanup(self.conn.close)
         for n in (1, 2):
             link.save_item(self.conn, FakeGateway(item_id=f"item-{n}", accounts=[]), f"public-{n}")
-        self.conn.execute("UPDATE plaid_items SET access_token = 'old-' || id, sync_cursor = 'cursor'")
+            tokens.put(self.conn, f"item-{n}", f"old-{n}")
+        self.conn.execute("UPDATE plaid_items SET sync_cursor = 'cursor'")
         self.gateway = mock.Mock(rotate_access_token=mock.Mock(side_effect=lambda t: t.replace("old", "new")))
 
     def tokens(self):
-        return [r[0] for r in self.conn.execute("SELECT access_token FROM plaid_items ORDER BY id")]
+        return [tokens.get(self.conn, f"item-{n}") for n in (1, 2)]
 
     def test_replaces_one_token_and_keeps_the_sync_position(self):
         rotate_tokens.rotate(self.conn, self.gateway, 1)
@@ -107,6 +108,51 @@ class RotateTests(HomeCase):
         self.assertNotIn("old-", out); self.assertNotIn("new-", out)
 
 
+class TokenFileTests(HomeCase):
+    def old_database(self, path, token):
+        """A database from just before tokens moved out of it."""
+        with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:db.TOKENS_MOVED - 1]), \
+                mock.patch.object(db, "SCHEMA_VERSION", db.TOKENS_MOVED - 1):
+            conn = db.init_db(path)
+        conn.execute("INSERT INTO plaid_items (plaid_item_id, access_token, sync_cursor) VALUES ('item-1', ?, 'c')", (token,))
+        conn.close()
+
+    def test_upgrade_moves_tokens_and_leaves_no_trace(self):
+        self.home.mkdir()
+        path = self.home / "spendmax.db"
+        self.old_database(path, "fake-token-to-move")
+        self.assertIn(b"fake-token-to-move", path.read_bytes())
+        conn = db.init_db(path)
+        self.addCleanup(conn.close)
+        self.assertEqual(tokens.get(conn, "item-1"), "fake-token-to-move")
+        self.assertEqual(conn.execute("SELECT sync_cursor FROM plaid_items").fetchone()[0], "c")
+        self.assertEqual((self.home / "spendmax-tokens.json").stat().st_mode & 0o777, 0o600)
+        for file in (path, backup.backup(path)):
+            self.assertNotIn(b"fake-token-to-move", file.read_bytes())
+        self.assertEqual([f.name for f in self.home.iterdir() if f.name.startswith(".")], [])
+
+    def test_restoring_an_old_backup_keeps_the_newer_token(self):
+        self.home.mkdir()
+        path = self.home / "spendmax.db"
+        self.old_database(path, "older")
+        (self.home / "spendmax-tokens.json").write_text('{"item-1": "newer"}')
+        conn = db.init_db(path)
+        self.addCleanup(conn.close)
+        self.assertEqual(tokens.get(conn, "item-1"), "newer")
+
+    def test_unlinking_removes_the_token_and_a_lost_token_is_reported(self):
+        conn = db.open_for("sandbox")
+        self.addCleanup(conn.close)
+        for n in (1, 2):
+            link.save_item(conn, FakeGateway(item_id=f"item-{n}", accounts=[]), f"public-{n}")
+        link.remove_item(conn, FakeGateway(), 1)
+        with self.assertRaises(PlaidError):
+            tokens.get(conn, "item-1")
+        tokens.delete(conn, "item-2")
+        [result] = sync.sync_all(conn, FakeGateway())
+        self.assertEqual(result.error, "TOKEN_MISSING")
+
+
 class PreCommitTests(HomeCase):
     """Real commits in a throwaway repository that uses the real hook."""
 
@@ -141,7 +187,7 @@ class PreCommitTests(HomeCase):
         self.assertEqual(self.commit("a.py", 'secret = "fake-secret"\n').returncode, 0)
 
     def test_private_files_blocked(self):
-        for name in (".env", "sub/.env.local", "x.db", "x.db-wal", "backups/a.txt", "private/r.csv",
+        for name in (".env", "sub/.env.local", "x.db", "x.db-wal", "backups/a.txt", "x-tokens.json", "private/r.csv",
                      "december-categorization-rules.md"):
             with self.subTest(name=name):
                 result = self.commit(name, "harmless\n")
@@ -161,7 +207,7 @@ class PreCommitTests(HomeCase):
     def test_this_machines_own_secrets_blocked_in_any_form(self):
         conn = db.open_for("sandbox")
         link.save_item(conn, FakeGateway(accounts=[]), "p")
-        conn.execute("UPDATE plaid_items SET access_token = 'unusual fake token'")
+        tokens.put(conn, "item-1", "unusual fake token")
         conn.close()
         (self.home / ".env").write_text("PLAID_CLIENT_ID=fake-client\nPLAID_SECRET=unusual-fake-value\n")
         for value in ("unusual fake token", "unusual-fake-value"):

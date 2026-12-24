@@ -1,8 +1,9 @@
 """Snapshot the database: `python -m spendmax.backup [--keep N]`.
 
 Uses SQLite's online backup API, so it's safe while the app is running.
-Backups contain Plaid access tokens: they're written owner-only (0600) to a
-backups folder next to the database. Keep them off shared or synced folders.
+Backups hold your transactions but no Plaid access tokens (those made before
+schema v8 do). They're written owner-only (0600) to a backups folder next to
+the database. Keep them off shared or synced folders.
 """
 
 from __future__ import annotations

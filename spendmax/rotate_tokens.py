@@ -4,8 +4,8 @@
     python -m spendmax.rotate_tokens --only 3    # replace one bank's token
     python -m spendmax.rotate_tokens --all       # replace every token
 
-Plaid kills the old token the moment it issues the new one, so the database
-is locked for writing before the call and the new token is saved right after.
+Plaid kills the old token the moment it issues the new one, so saving
+is tried before the call and the new token is saved right after.
 Tokens are never printed. Close the app first: a sync could hold a dead token.
 """
 
@@ -15,19 +15,20 @@ import argparse
 import sqlite3
 import sys
 
-from spendmax import db
+from spendmax import db, tokens
 from spendmax.errors import NotFound
 from spendmax.plaid_gateway import PlaidError
 
 
 def rotate(conn: sqlite3.Connection, gateway, item_id: int) -> None:
-    conn.execute("BEGIN IMMEDIATE")  # fails here, before Plaid is asked, if we couldn't save
+    conn.execute("BEGIN IMMEDIATE")  # one rotation at a time
     try:
-        row = conn.execute("SELECT access_token FROM plaid_items WHERE id = ?", (item_id,)).fetchone()
+        row = conn.execute("SELECT plaid_item_id FROM plaid_items WHERE id = ?", (item_id,)).fetchone()
         if row is None:
             raise NotFound(f"bank {item_id}")
-        new_token = gateway.rotate_access_token(row[0])
-        conn.execute("UPDATE plaid_items SET access_token = ? WHERE id = ?", (new_token, item_id))
+        old_token = tokens.get(conn, row[0])
+        tokens.put(conn, row[0], old_token)  # fails here, before Plaid is asked, if we couldn't save
+        tokens.put(conn, row[0], gateway.rotate_access_token(old_token))
     except BaseException:
         conn.execute("ROLLBACK")
         raise

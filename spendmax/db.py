@@ -6,7 +6,7 @@ Conventions:
 - Dates are ISO-8601 TEXT ('YYYY-MM-DD'); months are 'YYYY-MM'.
 - Multipliers and point values are integers scaled by 100
   (3x -> 300, 1.25 cents/point -> 125).
-- No account numbers or masks are stored.
+- No account numbers, masks or access tokens are stored.
 
 Migrations are append-only: never edit a released entry, add a new one.
 PRAGMA user_version records how many have been applied.
@@ -18,6 +18,7 @@ import os
 import sqlite3
 from pathlib import Path
 
+from spendmax import tokens
 from spendmax.config import data_dir
 
 # Sandbox and real data never share a file: tokens from one environment
@@ -189,9 +190,15 @@ MIGRATIONS: list[str] = [
     ALTER TABLE bills ADD COLUMN payment_type TEXT NOT NULL DEFAULT 'fixed'
         CHECK (payment_type IN ('minimum', 'statement', 'adjusted', 'fixed'));
     """,
+    # 8: access tokens live in their own file (tokens.py); migrate() moves them
+    # there first, and clears what the dropped column leaves behind
+    """
+    ALTER TABLE plaid_items DROP COLUMN access_token;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
+TOKENS_MOVED = 8
 
 
 def db_path_for(plaid_env: str) -> str:
@@ -209,7 +216,7 @@ def connect(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
     """
     if path is None:
         path = db_path_for("sandbox")
-    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, factory=tokens.Connection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -242,6 +249,8 @@ def migrate(conn: sqlite3.Connection) -> int:
         )
     for version in range(current + 1, SCHEMA_VERSION + 1):
         sql = MIGRATIONS[version - 1]
+        if version == TOKENS_MOVED:
+            tokens.move_out_of_database(conn)
         try:
             conn.executescript(
                 f"BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
@@ -250,6 +259,8 @@ def migrate(conn: sqlite3.Connection) -> int:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
             raise
+    if 0 < current < TOKENS_MOVED <= SCHEMA_VERSION:
+        conn.execute("VACUUM")  # rewrite the file, so no trace of the tokens stays in it
     return schema_version(conn)
 
 
@@ -271,7 +282,7 @@ def set_setting(conn: sqlite3.Connection, key: str, value: str | None) -> None:
 
 def init_db(path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
     """Connect and bring the schema up to date. The file is owner-only (0600):
-    it holds Plaid access tokens."""
+    it holds your transactions."""
     if path is None:
         path = db_path_for("sandbox")
     if str(path) != ":memory:":

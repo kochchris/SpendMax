@@ -6,6 +6,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Protocol
 
+from spendmax import tokens
 from spendmax.categories import ensure_payment_buckets
 from spendmax.db import transaction
 from spendmax.errors import NotFound
@@ -36,12 +37,13 @@ def save_item(conn: sqlite3.Connection, gateway: Gateway, public_token: str) -> 
 
     # Store the token before any further network call, so a later failure
     # can't orphan an Item that exists at Plaid but not here.
+    tokens.put(conn, plaid_item_id, access_token)
     with transaction(conn):
         item_id = conn.execute(
-            "INSERT INTO plaid_items (plaid_item_id, access_token) VALUES (?, ?)"
-            " ON CONFLICT(plaid_item_id) DO UPDATE SET access_token = excluded.access_token"
+            "INSERT INTO plaid_items (plaid_item_id) VALUES (?)"
+            " ON CONFLICT(plaid_item_id) DO UPDATE SET plaid_item_id = excluded.plaid_item_id"
             " RETURNING id",
-            (plaid_item_id, access_token),
+            (plaid_item_id,),
         ).fetchone()[0]
 
     institution_name, accounts = gateway.get_accounts(access_token)
@@ -85,8 +87,8 @@ def list_items(conn: sqlite3.Connection) -> list[LinkedItem]:
     return list(items.values())
 
 
-def _access_token(conn: sqlite3.Connection, item_id: int) -> str:
-    row = conn.execute("SELECT access_token FROM plaid_items WHERE id = ?", (item_id,)).fetchone()
+def _plaid_item_id(conn: sqlite3.Connection, item_id: int) -> str:
+    row = conn.execute("SELECT plaid_item_id FROM plaid_items WHERE id = ?", (item_id,)).fetchone()
     if row is None:
         raise NotFound(f"item {item_id}")
     return row[0]
@@ -94,15 +96,17 @@ def _access_token(conn: sqlite3.Connection, item_id: int) -> str:
 
 def update_mode_token(conn: sqlite3.Connection, gateway, item_id: int) -> str:
     """Link token to re-authenticate an Item (e.g. after ITEM_LOGIN_REQUIRED)."""
-    return gateway.create_link_token(access_token=_access_token(conn, item_id))
+    return gateway.create_link_token(access_token=tokens.get(conn, _plaid_item_id(conn, item_id)))
 
 
 def remove_item(conn: sqlite3.Connection, gateway, item_id: int) -> None:
     """Revoke at Plaid, then delete the Item and its accounts and transactions."""
+    plaid_item_id = _plaid_item_id(conn, item_id)
     try:
-        gateway.remove_item(_access_token(conn, item_id))
+        gateway.remove_item(tokens.get(conn, plaid_item_id))
     except PlaidError as err:
         if err.code not in GONE_CODES:
             raise
     with transaction(conn):
         conn.execute("DELETE FROM plaid_items WHERE id = ?", (item_id,))
+    tokens.delete(conn, plaid_item_id)

@@ -11,6 +11,8 @@ CLAUDE.md
 *.db-journal
 *.db-wal
 *.db-shm
+*-tokens.json
+*-tokens.lock
 backups/
 private/
 december-categorization-rules.md

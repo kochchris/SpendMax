@@ -14,7 +14,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from spendmax import cash, db
+from spendmax import cash, db, tokens
 from spendmax.categories import apply_rules, ensure_payment_buckets
 from spendmax.db import transaction
 from spendmax.link import upsert_accounts
@@ -110,7 +110,7 @@ def _fill_in_name(conn: sqlite3.Connection, gateway: Gateway, item: sqlite3.Row)
     name = item["institution_name"]
     if name is None:
         try:
-            name, _ = gateway.get_accounts(item["access_token"])
+            name, _ = gateway.get_accounts(tokens.get(conn, item["plaid_item_id"]))
         except PlaidError as err:
             log.warning("%s", err)
             return None
@@ -119,7 +119,7 @@ def _fill_in_name(conn: sqlite3.Connection, gateway: Gateway, item: sqlite3.Row)
 
 
 def sync_item(conn: sqlite3.Connection, gateway: Gateway, item: sqlite3.Row) -> SyncResult:
-    data = fetch_updates(gateway, item["access_token"], item["sync_cursor"])
+    data = fetch_updates(gateway, tokens.get(conn, item["plaid_item_id"]), item["sync_cursor"])
     apply_updates(conn, item["id"], data)
     return SyncResult(
         institution_name=_fill_in_name(conn, gateway, item),
@@ -134,7 +134,7 @@ def sync_all(conn: sqlite3.Connection, gateway: Gateway) -> list[SyncResult]:
     """Sync every Item; one failing Item doesn't stop the others."""
     results = []
     items = conn.execute(
-        "SELECT id, institution_name, access_token, sync_cursor FROM plaid_items ORDER BY id"
+        "SELECT id, institution_name, plaid_item_id, sync_cursor FROM plaid_items ORDER BY id"
     ).fetchall()
     for item in items:
         try:

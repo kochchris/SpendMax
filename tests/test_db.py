@@ -8,7 +8,7 @@ from spendmax import db
 
 def seed_account(conn) -> int:
     conn.execute(
-        "INSERT INTO plaid_items (plaid_item_id, access_token) VALUES ('item-1', 'fake-token')"
+        "INSERT INTO plaid_items (plaid_item_id) VALUES ('item-1')"
     )
     conn.execute(
         "INSERT INTO accounts (item_id, plaid_account_id, name, type)"
