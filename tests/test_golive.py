@@ -69,7 +69,7 @@ class EnvironmentLockTests(unittest.TestCase):
 
     def test_status_endpoint_reports_environment(self):
         client = TestClient(create_app(FakeGateway(), self.path, "production"), base_url="http://127.0.0.1")
-        self.assertEqual(client.get("/api/status").json(), {"plaid_env": "production"})
+        self.assertEqual(client.get("/api/status").json(), {"plaid_env": "production", "phone": False})
         client.close()
 
 

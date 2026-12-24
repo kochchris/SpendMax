@@ -106,6 +106,29 @@ Notes:
   linked by an older version of SpendMax keeps its 90 days. To get more,
   unlink it and link it again.
 
+## On your iPhone
+
+SpendMax stays on the Mac. Your phone reaches it through
+[Tailscale](https://tailscale.com), a private network between your own devices.
+
+1. Install Tailscale on the Mac and the iPhone, and sign in to the same
+   account on both. Give the Mac a neutral name: it ends up in a public
+   certificate log.
+2. At <https://login.tailscale.com/admin/dns>, turn on MagicDNS and HTTPS
+   Certificates.
+3. Run `python -m spendmax.phone`. It starts SpendMax in the background, and at
+   every login, and prints your private address.
+4. Open that address in Safari on the phone, then Share, Add to Home Screen.
+
+The phone can see everything, and can change categories, bills and targets and
+sync. Everything else, including linking and unlinking banks, only works on the
+Mac. The Mac has to be awake, online and logged in.
+
+```sh
+python -m spendmax.service restart   # after updating the code
+python -m spendmax.phone --off       # stop sharing with the phone
+```
+
 ## Test
 
 ```sh
@@ -130,8 +153,10 @@ never touch your real database or the network.
   and sync again. If that works, use `--only` for each remaining bank, or
   `--all`. Then make a new backup and delete older ones.
 - Account numbers and masks are never stored.
-- The web app listens on `127.0.0.1` only. It rejects other `Host` headers,
-  and rejects any state-changing request from another website (`Origin`
+- The web app listens on `127.0.0.1` only. Requests passed on by Tailscale must
+  carry your private address and your Tailscale login, and can change only a
+  short list of things (`access.py`). Never turn on Tailscale Funnel for it.
+- It rejects any other `Host` header, and rejects any state-changing request from another website (`Origin`
   checks), so pages open in your browser can't drive it.
 - Pages may only run SpendMax's own scripts (plus Plaid Link on the Accounts
   page), and no other site can embed them.
@@ -161,6 +186,9 @@ spendmax/
   seed_cards.py     add cards from a JSON file
   overview.py       everything the Overview page shows
   web.py            FastAPI app, security middleware, link routes
+  access.py         what this Mac and your phone may do
+  service.py        keep SpendMax running in the background
+  phone.py          connect your phone through Tailscale
   routes_*.py       JSON API for the pages
   static/           the pages (plain HTML + JS, no build step)
 .githooks/          pre-commit hook

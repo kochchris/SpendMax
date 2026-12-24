@@ -1,8 +1,8 @@
 """Local FastAPI app: the SpendMax UI and its JSON API.
 
-Run with `python -m spendmax`. It binds to 127.0.0.1 only and rejects
-requests whose Host isn't local, plus any state-changing request whose
-Origin isn't local, so other websites open in your browser can't drive it.
+Run with `python -m spendmax`. It binds to 127.0.0.1 only. access.py decides
+which requests to refuse, so other websites open in your browser can't drive
+it, and your phone (through Tailscale) can change only what it's allowed to.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ import threading
 import webbrowser
 from pathlib import Path
 from typing import Iterator
-from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -23,13 +22,12 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from spendmax import categories, db, link
+from spendmax.access import LOCAL_HOSTS, Phone, is_remote, refusal
 from spendmax.errors import NotFound, UserError
 from spendmax.plaid_gateway import PlaidError
 
 log = logging.getLogger("spendmax.web")
 
-LOCAL_HOSTS = ("127.0.0.1", "localhost")
-SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 STATIC_DIR = Path(__file__).parent / "static"
 PAGES = {"/": "overview.html", "/spending": "spending.html", "/transactions": "transactions.html",
          "/categories": "categories.html", "/rules": "rules.html", "/cards": "cards.html",
@@ -68,15 +66,6 @@ def get_conn(request: Request) -> Iterator:
 
 def get_gateway(request: Request):
     return request.app.state.gateway
-
-
-def cross_site_reason(request: Request) -> str | None:
-    origin = request.headers.get("origin")
-    if origin is not None and urlparse(origin).hostname not in LOCAL_HOSTS:
-        return "cross-origin request refused"
-    if request.headers.get("sec-fetch-site") == "cross-site":
-        return "cross-site request refused"
-    return None
 
 
 # --- link routes ---------------------------------------------------------
@@ -122,7 +111,7 @@ def _item_json(item: link.LinkedItem) -> dict:
 
 # --- app -----------------------------------------------------------------
 
-def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> FastAPI:
+def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox", phone: Phone | None = None) -> FastAPI:
     from spendmax.routes_overview import router as overview_router
     from spendmax.routes_rewards import router as rewards_router
     from spendmax.routes_rules import router as rules_router
@@ -142,12 +131,12 @@ def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> Fast
     app.state.plaid_env = plaid_env
 
     @app.get("/api/status")
-    def status() -> dict:
-        return {"plaid_env": plaid_env}
+    def status(request: Request) -> dict:
+        return {"plaid_env": plaid_env, "phone": is_remote(request.headers)}
 
     @app.middleware("http")
-    async def refuse_cross_site_writes(request: Request, call_next):
-        if request.method not in SAFE_METHODS and (reason := cross_site_reason(request)):
+    async def check_access(request: Request, call_next):
+        if reason := refusal(request.headers, request.method, request.url.path, phone):
             return JSONResponse({"detail": reason}, status_code=403)
         return await call_next(request)
 
@@ -165,7 +154,7 @@ def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> Fast
         return response
 
     # Added last so it runs first: unknown Host headers never reach a route.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOSTS, *([phone.host] if phone else [])])
 
     @app.exception_handler(PlaidError)
     def plaid_error(_: Request, err: PlaidError) -> JSONResponse:
@@ -208,13 +197,14 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m spendmax", description="Run the SpendMax local web UI.")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true", help="don't open the app in your browser")
+    parser.add_argument("--no-request-log", action="store_true", help="don't log each page view (for the background app)")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO)
     try:
         cfg = load_config()
         path = db.db_path_for(cfg.plaid_env)
-        app = create_app(PlaidGateway.from_config(cfg), path, cfg.plaid_env)
+        app = create_app(PlaidGateway.from_config(cfg), path, cfg.plaid_env, cfg.phone)
     except (ConfigError, db.EnvironmentMismatch) as err:
         sys.exit(f"SpendMax can't start: {err}")
     if warning := env_file_warning():
@@ -226,7 +216,9 @@ def main(argv: list[str] | None = None) -> None:
         timer = threading.Timer(1.5, webbrowser.open, args=[url])
         timer.daemon = True
         timer.start()
-    uvicorn.run(app, host="127.0.0.1", port=args.port)
+    uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=not args.no_request_log,
+                # Keep the real connection details: access.py reads the proxy headers itself.
+                proxy_headers=False)
 
 
 if __name__ == "__main__":

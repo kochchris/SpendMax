@@ -76,8 +76,8 @@ async function refreshItems() {
       textContent: item.last_sync_error ? `last sync failed: ${item.last_sync_error}` : ago(item.last_synced_at),
     });
     const actions = [];
-    if (item.last_sync_error) actions.push(el("button", { className: "primary", textContent: "Reconnect", onclick: () => reconnect(item) }));
-    actions.push(el("button", { className: "danger", textContent: "Unlink", onclick: () => removeItem(item) }));
+    if (item.last_sync_error) actions.push(el("button", { className: "primary mac-only", textContent: "Reconnect", onclick: () => reconnect(item) }));
+    actions.push(el("button", { className: "danger mac-only", textContent: "Unlink", onclick: () => removeItem(item) }));
     box.append(el("div", { className: "card" }, [
       el("div", { className: "row" }, [
         el("strong", { style: "font-size:1.1rem", textContent: item.institution_name || "Unknown institution" }), status,

@@ -41,7 +41,8 @@ function renderNav() {
   nav.append(more);
   const badge = el("span", { className: "tag" });
   nav.append(el("span", { className: "spacer" }), badge);
-  api("/api/status").then(({ plaid_env }) => {
+  api("/api/status").then(({ plaid_env, phone }) => {
+    document.body.classList.toggle("on-phone", phone);
     badge.textContent = plaid_env === "production" ? "LIVE" : "SANDBOX";
     badge.className = plaid_env === "production" ? "tag live" : "tag";
   }).catch(() => {});
