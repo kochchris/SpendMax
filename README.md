@@ -131,6 +131,8 @@ never touch your real database or the network.
 - The web app listens on `127.0.0.1` only. It rejects other `Host` headers,
   and rejects any state-changing request from another website (`Origin`
   checks), so pages open in your browser can't drive it.
+- Pages may only run SpendMax's own scripts (plus Plaid Link on the Accounts
+  page), and no other site can embed them.
 - Plaid errors are reduced to their code, type and request ID before they
   are logged.
 

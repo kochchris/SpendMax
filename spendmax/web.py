@@ -35,6 +35,26 @@ PAGES = {"/": "overview.html", "/spending": "spending.html", "/transactions": "t
          "/categories": "categories.html", "/rules": "rules.html", "/cards": "cards.html",
          "/rewards": "rewards.html", "/link": "link.html"}
 
+# Pages may load only SpendMax's own files, and no site may embed them. Inline
+# scripts are refused, so text from a bank can't run as code. (Inline styles are
+# allowed: the charts and layout use them, and they can't run code.)
+CONTENT_RULES = {
+    "default-src": "'none'", "script-src": "'self'", "style-src": "'self' 'unsafe-inline'", "img-src": "'self'",
+    "connect-src": "'self'", "manifest-src": "'self'", "worker-src": "'self'", "base-uri": "'none'",
+    "form-action": "'self'", "frame-ancestors": "'none'",
+}
+# Only the Accounts page loads Plaid Link.
+PLAID_RULES = {
+    "script-src": "'self' https://cdn.plaid.com/link/v2/stable/link-initialize.js",
+    "frame-src": "https://cdn.plaid.com",
+    "connect-src": "'self' https://production.plaid.com https://sandbox.plaid.com",
+}
+
+
+def content_policy(path: str) -> str:
+    rules = CONTENT_RULES | (PLAID_RULES if path == "/link" else {})
+    return "; ".join(f"{name} {value}" for name, value in rules.items())
+
 
 # --- shared dependencies (used by the route modules) ---------------------
 
@@ -132,12 +152,16 @@ def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> Fast
         return await call_next(request)
 
     @app.middleware("http")
-    async def set_cache_rules(request: Request, call_next):
+    async def set_headers(request: Request, call_next):
         """Pages and scripts are rechecked on every load, so an update never mixes
         old and new files. API responses hold financial data: never stored."""
         response = await call_next(request)
         is_api = request.url.path.startswith("/api/")
         response.headers["Cache-Control"] = "no-store" if is_api else "no-cache"
+        response.headers["Content-Security-Policy"] = content_policy(request.url.path)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "same-origin"
         return response
 
     # Added last so it runs first: unknown Host headers never reach a route.

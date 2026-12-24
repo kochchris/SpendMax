@@ -1,0 +1,184 @@
+let month = currentMonthParam();
+let loadId = 0;  // only the newest load may draw
+let cards = [];
+const open = { bills: false, choices: false };  // which editors stay open when the page redraws
+const content = document.getElementById("content");
+
+async function load() {
+  const id = ++loadId;
+  setMonthParam(month);
+  content.classList.add("busy");
+  try {
+    const [o, cats, items, c] = await Promise.all([api(`/api/overview/${month}`), api("/api/categories"), api("/api/items"), api("/api/cards")]);
+    if (id !== loadId) return;
+    cards = c.cards;
+    document.getElementById("setup").replaceChildren(...setupNotices(cats.categories, items.items, load), ...syncProblemNotices(items.items));
+    render(o);
+  } catch (e) { if (id === loadId) toast(e.message, true); }
+  finally { if (id === loadId) content.classList.remove("busy"); }
+}
+
+// Save something, then redraw. On an error the page keeps what you typed.
+async function save(path, method, body) {
+  try { await api(path, { method, body }); await load(); }
+  catch (e) { toast(e.message, true); }
+}
+
+function card(title, children, extra = []) {
+  return el("section", { className: "card" }, [
+    el("div", { className: "toolbar", style: "margin-bottom:.9rem" }, [el("h2", { textContent: title }), el("span", { className: "grow" }), ...extra]),
+    ...children,
+  ]);
+}
+
+const empty = (text) => el("p", { className: "muted", textContent: text });
+
+function editor(key, title, children) {
+  const box = el("details", { open: open[key] }, [el("summary", { textContent: title }), ...children]);
+  box.addEventListener("toggle", () => { open[key] = box.open; });
+  return box;
+}
+
+function render(o) {
+  content.replaceChildren(
+    ...(o.uncategorized.count ? [uncategorizedNotice(o.uncategorized, month)] : []),
+    el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery)]),
+    el("div", { className: "grid" }, [
+      el("div", {}, [dueCard(o), card("Settings", [choicesEditor(o.choices)])]),
+      el("div", {}, [card("Spending by category",
+        [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month."),
+          el("p", { style: "margin-bottom:0" }, [el("a", { href: `/spending?month=${month}`, textContent: "Compare with last month →" })])],
+        [monthSwitcher(month, (m) => { month = m; load(); })])]),
+    ]),
+  );
+}
+
+// --- cash, buffer, delivery ---
+
+function tile(label, cents, children) {
+  return el("div", { className: "stat" }, [
+    el("div", { className: "label", textContent: label }),
+    el("div", { className: `value ${cents < 0 ? "neg" : ""}`, textContent: cents === null ? "—" : money(cents) }),
+    ...children]);
+}
+
+const note = (text) => el("div", { className: "note", textContent: text });
+
+function balanceNote(b) {
+  if (!b.accounts.length) return "Choose accounts under Settings";
+  if (b.cents === null) return `${b.accounts.join(" + ")}: sync to get the balance`;
+  return `${b.accounts.join(" + ")} · as of ${shortDate(b.as_of)}`;
+}
+
+function targetInput(key, label, cents) {
+  const input = el("input", { className: "money", style: "width:5.5rem", inputMode: "decimal", value: moneyInput(cents) });
+  input.setAttribute("aria-label", label);
+  input.onchange = () => save(`/api/targets/${key}`, "PUT", { amount: input.value });
+  return el("label", { className: "row note", style: "gap:.2rem" }, ["Target $", input]);
+}
+
+// "$120.00 to go" or "Target met".
+function progress(cents, target, label) {
+  if (cents === null) return [];
+  const short = target - cents;
+  const text = short > 0 ? `${money(short)} to go` : short < 0 ? `Target met, ${money(-short)} over` : "Target met";
+  return [el("div", { style: "margin:.4rem 0" }, [meter(cents / target, { label: `${label}: ${money(cents)} of ${money(target)}` })]), note(text)];
+}
+
+function cashTile(c) {
+  return tile("Current cash", c.cents, [note(balanceNote(c))]);
+}
+
+function bufferTile(b) {
+  return tile("Buffer", b.cents, [...progress(b.cents, b.target_cents, "Buffer"),
+    targetInput("buffer_target_cents", "Buffer target in dollars", b.target_cents), note(balanceNote(b))]);
+}
+
+function deliveryTile(d) {
+  const days = d.days_left === 1 ? "last day" : `${d.days_left} days left`;
+  return tile("Delivery income this week", d.cents, [...progress(d.cents, d.target_cents, "Delivery income"),
+    targetInput("delivery_target_cents", "Weekly delivery target in dollars", d.target_cents),
+    note(d.cents === null ? "Choose the delivery category under Settings" : `${shortDate(d.start)} – ${shortDate(d.end)} · ${days}, counting today`)]);
+}
+
+// --- bills ---
+
+const PAYMENT_TYPES = { minimum: "Minimum", statement: "Statement balance", adjusted: "Adjusted balance", fixed: "Fixed" };
+
+// What must be paid, apart from balances paid to avoid interest.
+function dueSplit(d) {
+  const line = (label, cents) => el("div", { className: "row", style: "justify-content:space-between" }, [
+    el("span", { textContent: label }), el("strong", { textContent: money(cents) })]);
+  return el("div", { style: "margin-top:.75rem" }, [
+    line("Minimums and fixed due", d.must_pay_cents), line("Statement and adjusted balances", d.balances_cents),
+    ...(d.balances_cents ? [el("div", { className: "sub", textContent: "Paying these avoids interest. Each card still has its own minimum due, which isn't in the first line." })] : [])]);
+}
+
+function dueCard(o) {
+  const { bills, total_cents, days } = o.due;
+  const table = el("table", { className: "compact" }, [el("tbody", {}, bills.map((b) => el("tr", {}, [
+    el("td", { className: "nowrap muted", textContent: b.due === o.today ? "Today" : shortDate(b.due) }),
+    el("td", {}, [el("div", {}, [b.name, " ", el("span", { className: "tag", textContent: PAYMENT_TYPES[b.payment_type] })]), ...(b.card_name ? [el("div", { className: "sub", textContent: `Card: ${b.card_name}` })] : [])]),
+    el("td", { className: "num", textContent: money(b.amount_cents) })])))]);
+  return card(`Due in the next ${days} days`, [
+    ...(bills.length ? [table, dueSplit(o.due)] : [empty(o.bills.length ? `Nothing due in the next ${days} days.` : "No bills listed yet. Add your bills and card minimums below.")]),
+    editor("bills", `Edit bills (${o.bills.length})`, [
+      el("p", { className: "muted", textContent: "Monthly bills and card payments. Day 31 means the last day of the month. This list can't tell what you've already paid." }),
+      ...o.bills.map(billForm), billForm(null)]),
+  ], bills.length ? [el("strong", { textContent: money(total_cents) })] : []);
+}
+
+// One bill's fields; null gives the blank "add" row.
+function billForm(bill) {
+  const field = (label, props) => { const i = el("input", props); i.setAttribute("aria-label", label); return i; };
+  const name = field("Bill name", { value: bill?.name || "", placeholder: "e.g. Phone", required: true, maxLength: 60, style: "width:9rem" });
+  const amount = field("Amount in dollars", { value: bill ? moneyInput(bill.amount_cents) : "", placeholder: "0.00", required: true, className: "money", style: "width:5.5rem", inputMode: "decimal" });
+  const day = field("Day of the month it's due", { type: "number", min: 1, max: 31, value: bill?.due_day ?? "", placeholder: "Day", required: true, style: "width:4.5rem" });
+  const cardSelect = el("select", { style: "width:9rem" }, [el("option", { value: "", textContent: "Not a card" }),
+    ...cards.map((c) => el("option", { value: String(c.id), textContent: c.name }))]);
+  cardSelect.setAttribute("aria-label", "Card this bill is for");
+  cardSelect.value = bill?.card_id ? String(bill.card_id) : "";
+  const type = el("select", {}, Object.entries(PAYMENT_TYPES).map(([value, textContent]) => el("option", { value, textContent })));
+  type.setAttribute("aria-label", "Payment type");
+  type.value = bill?.payment_type || "fixed";
+  const form = el("form", { className: "row", style: "margin-bottom:.5rem" }, [name, amount, day, type, cardSelect,
+    el("button", { textContent: bill ? "Save" : "Add", className: bill ? "" : "primary" })]);
+  if (bill) form.append(el("button", { type: "button", className: "danger", textContent: "Remove",
+    onclick: () => { if (confirm(`Remove ${bill.name}?`)) save(`/api/bills/${bill.id}`, "DELETE"); } }));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    save(bill ? `/api/bills/${bill.id}` : "/api/bills", bill ? "PUT" : "POST",
+      { name: name.value, amount: amount.value, due_day: Number(day.value), card_id: cardSelect.value ? Number(cardSelect.value) : null, payment_type: type.value });
+  };
+  return form;
+}
+
+// --- which accounts and category count ---
+
+function choicesEditor(c) {
+  const boxes = c.accounts.map((a) => el("input", { type: "checkbox", value: String(a.id), checked: a.counts_as_cash }));
+  const label = (a) => `${a.name} (${a.institution_name || "bank"})`;
+  const pick = (rows, chosen, text) => {
+    const sel = el("select", {}, [el("option", { value: "", textContent: "Not chosen" }), ...rows.map((r) => el("option", { value: String(r.id), textContent: text(r) }))]);
+    sel.value = String(rows.find(chosen)?.id ?? "");
+    return sel;
+  };
+  const buffer = pick(c.accounts, (a) => a.is_buffer, label);
+  const delivery = pick(c.income_categories, (r) => r.is_delivery, (r) => r.name);
+  const form = el("form", {}, [
+    el("p", { textContent: "Accounts that count as cash" }),
+    ...c.accounts.map((a, i) => el("label", { className: "row" }, [boxes[i], label(a)])),
+    el("p", {}, [el("label", { className: "row" }, ["Buffer account", buffer])]),
+    el("p", {}, [el("label", { className: "row" }, ["Delivery income category", delivery])]),
+    el("button", { className: "primary", textContent: "Save" }),
+  ]);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    save("/api/overview-choices", "PUT", { cash_account_ids: boxes.filter((b) => b.checked).map((b) => Number(b.value)),
+      buffer_account_id: buffer.value ? Number(buffer.value) : null, delivery_category_id: delivery.value ? Number(delivery.value) : null });
+  };
+  return editor("choices", "What counts as cash, buffer and delivery income", [form]);
+}
+
+document.getElementById("sync").addEventListener("click", async (e) => { await syncNow(e.target); load(); });
+document.addEventListener("DOMContentLoaded", load);
