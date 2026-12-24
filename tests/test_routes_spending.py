@@ -43,7 +43,7 @@ class SpendingApiTests(unittest.TestCase):
 
     def test_bad_input_returns_400(self):
         self.ok(self.client.post("/api/categories", json={"name": "Food"}))
-        res = self.client.post("/api/bills", json={"name": "Phone", "amount": "12.345", "due_day": 1})
+        res = self.client.post("/api/bills", json={"name": "Phone", "amount": "12.345", "due_day": 1, "payment_type": "fixed"})
         self.assertEqual(res.status_code, 400)
         self.assertIn("not a valid amount", res.json()["error"])
         self.assertEqual(self.client.get("/api/spending/2026-13").status_code, 400)

@@ -16,7 +16,9 @@ web UI on `127.0.0.1`.
 - **Spending:** income and spending over six months, and each category this
   month compared with last.
 - **Bills:** a list you keep by hand on the Overview. It doesn't know what
-  you've already paid.
+  you've already paid. Each bill is a minimum, a statement or adjusted
+  balance, or fixed, so what you must pay is totaled apart from balances you
+  pay to avoid interest.
 - **Categories:** your own categories, plus rules that map Plaid's
   categories to them. Pin any transaction by hand, and rules never override it.
   Archiving a category stops its rules: those transactions become

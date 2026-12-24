@@ -20,7 +20,7 @@ def overview(conn: sqlite3.Connection, month: str, today: dt.date | None = None)
     return cash.summary(conn, today) | {
         "month": month,
         "today": today.isoformat(),
-        "due": {"bills": due, "total_cents": sum(b["amount_cents"] for b in due), "days": bills.DUE_SOON_DAYS},
+        "due": {"bills": due, "days": bills.DUE_SOON_DAYS} | bills.totals(due),
         "bills": all_bills,
         "categories": [c for c in spending.by_category(conn, month) if c["cents"] > 0],
         "uncategorized": spending.uncategorized(conn, month),

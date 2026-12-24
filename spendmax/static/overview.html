@@ -125,16 +125,27 @@ function deliveryTile(d) {
 
 // --- bills ---
 
+const PAYMENT_TYPES = { minimum: "Minimum", statement: "Statement balance", adjusted: "Adjusted balance", fixed: "Fixed" };
+
+// What must be paid, apart from balances paid to avoid interest.
+function dueSplit(d) {
+  const line = (label, cents) => el("div", { className: "row", style: "justify-content:space-between" }, [
+    el("span", { textContent: label }), el("strong", { textContent: money(cents) })]);
+  return el("div", { style: "margin-top:.75rem" }, [
+    line("Minimums and fixed due", d.must_pay_cents), line("Statement and adjusted balances", d.balances_cents),
+    ...(d.balances_cents ? [el("div", { className: "sub", textContent: "Paying these avoids interest. Each card still has its own minimum due, which isn't in the first line." })] : [])]);
+}
+
 function dueCard(o) {
   const { bills, total_cents, days } = o.due;
   const table = el("table", { className: "compact" }, [el("tbody", {}, bills.map((b) => el("tr", {}, [
     el("td", { className: "nowrap muted", textContent: b.due === o.today ? "Today" : shortDate(b.due) }),
-    el("td", {}, [el("div", { textContent: b.name }), ...(b.card_name ? [el("div", { className: "sub", textContent: `Card: ${b.card_name}` })] : [])]),
+    el("td", {}, [el("div", {}, [b.name, " ", el("span", { className: "tag", textContent: PAYMENT_TYPES[b.payment_type] })]), ...(b.card_name ? [el("div", { className: "sub", textContent: `Card: ${b.card_name}` })] : [])]),
     el("td", { className: "num", textContent: money(b.amount_cents) })])))]);
   return card(`Due in the next ${days} days`, [
-    bills.length ? table : empty(o.bills.length ? `Nothing due in the next ${days} days.` : "No bills listed yet. Add your bills and card minimums below."),
+    ...(bills.length ? [table, dueSplit(o.due)] : [empty(o.bills.length ? `Nothing due in the next ${days} days.` : "No bills listed yet. Add your bills and card minimums below.")]),
     editor("bills", `Edit bills (${o.bills.length})`, [
-      el("p", { className: "muted", textContent: "Monthly bills and card minimums. Day 31 means the last day of the month. This list can't tell what you've already paid." }),
+      el("p", { className: "muted", textContent: "Monthly bills and card payments. Day 31 means the last day of the month. This list can't tell what you've already paid." }),
       ...o.bills.map(billForm), billForm(null)]),
   ], bills.length ? [el("strong", { textContent: money(total_cents) })] : []);
 }
@@ -149,14 +160,17 @@ function billForm(bill) {
     ...cards.map((c) => el("option", { value: String(c.id), textContent: c.name }))]);
   cardSelect.setAttribute("aria-label", "Card this bill is for");
   cardSelect.value = bill?.card_id ? String(bill.card_id) : "";
-  const form = el("form", { className: "row", style: "margin-bottom:.5rem" }, [name, amount, day, cardSelect,
+  const type = el("select", {}, Object.entries(PAYMENT_TYPES).map(([value, textContent]) => el("option", { value, textContent })));
+  type.setAttribute("aria-label", "Payment type");
+  type.value = bill?.payment_type || "fixed";
+  const form = el("form", { className: "row", style: "margin-bottom:.5rem" }, [name, amount, day, type, cardSelect,
     el("button", { textContent: bill ? "Save" : "Add", className: bill ? "" : "primary" })]);
   if (bill) form.append(el("button", { type: "button", className: "danger", textContent: "Remove",
     onclick: () => { if (confirm(`Remove ${bill.name}?`)) save(`/api/bills/${bill.id}`, "DELETE"); } }));
   form.onsubmit = (e) => {
     e.preventDefault();
     save(bill ? `/api/bills/${bill.id}` : "/api/bills", bill ? "PUT" : "POST",
-      { name: name.value, amount: amount.value, due_day: Number(day.value), card_id: cardSelect.value ? Number(cardSelect.value) : null });
+      { name: name.value, amount: amount.value, due_day: Number(day.value), card_id: cardSelect.value ? Number(cardSelect.value) : null, payment_type: type.value });
   };
   return form;
 }
