@@ -47,7 +47,8 @@ async function load() {
       api(`/api/transactions/${month}?uncategorized=${onlyUncat.checked}`),
     ]);
     names = Object.fromEntries(cats.categories.map((c) => [c.id, c.name]));
-    categories = cats.categories.filter((c) => !c.archived);
+    const open = cats.categories.filter((c) => !c.archived);
+    categories = [...open.filter((c) => c.kind === "income"), ...open.filter((c) => c.kind !== "income")];
     render(txns.transactions);
   } catch (e) { toast(e.message, true); }
 }

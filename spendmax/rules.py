@@ -12,6 +12,9 @@ Transactions inside investment and loan accounts aren't budget cash or card
 spending, so they're set aside as transfers. Moving cash into one of those
 accounts is left for review: that money has left the budget.
 
+Money transferred in (Venmo, Apple Cash, another bank) is never filed as income
+on the bank's word alone: that takes your own pick or a merchant name rule.
+
 "Review" means uncategorized: SpendMax asks instead of guessing.
 
 New rules are drafts. Nothing here affects your data until apply(), and
@@ -242,7 +245,10 @@ class _Engine:
                 return None, label
             if rule["action"] == "payment":
                 return self.payment(t, label)
-            if is_card and self.categories[rule["category_id"]]["is_payment"]:
+            target = self.categories[rule["category_id"]]
+            if not by_name and target["is_income"] and bank.startswith("TRANSFER_IN"):
+                return None, "transfer in: income only if you say so"
+            if is_card and target["is_payment"]:
                 return self.payment(t, label)
             return rule["category_id"], label
         if bank.startswith(CARD_PAYMENT):

@@ -161,6 +161,7 @@ def apply_rules(conn) -> None:
 
     If the winning rule points at an archived category, the transaction is left
     uncategorized so it shows up in the budget's notice instead of vanishing.
+    The same goes for transfers in that a rule would call income: only you can.
     Once merchant rules have been applied, that engine decides instead.
     """
     from spendmax import rules
@@ -171,7 +172,8 @@ def apply_rules(conn) -> None:
     conn.execute(
         """
         UPDATE transactions SET category_id = (
-            SELECT CASE WHEN c.archived = 0 THEN r.category_id END
+            SELECT CASE WHEN c.archived = 0 AND NOT (
+                c.is_income = 1 AND substr(transactions.plaid_category, 1, 11) = 'TRANSFER_IN') THEN r.category_id END
             FROM category_rules r JOIN categories c ON c.id = r.category_id
             WHERE transactions.plaid_category IS NOT NULL
               AND substr(transactions.plaid_category, 1, length(r.plaid_category)) = r.plaid_category
