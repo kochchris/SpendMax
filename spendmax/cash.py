@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import sqlite3
 
+from spendmax import tokens
 from spendmax.db import get_setting, set_setting, transaction
 from spendmax.errors import UserError
 from spendmax.plaid_gateway import PlaidError
@@ -25,11 +26,11 @@ def refresh(conn: sqlite3.Connection, gateway, today: str | None = None) -> list
     today = today or dt.date.today().isoformat()
     errors = []
     items = conn.execute(
-        "SELECT DISTINCT i.id, i.institution_name, i.access_token FROM plaid_items i"
+        "SELECT DISTINCT i.id, i.institution_name, i.plaid_item_id FROM plaid_items i"
         " JOIN accounts a ON a.item_id = i.id WHERE a.type = 'depository' ORDER BY i.id").fetchall()
     for item in items:
         try:
-            balances = gateway.get_cash_balances(item["access_token"])
+            balances = gateway.get_cash_balances(tokens.get(conn, item["plaid_item_id"]))
         except PlaidError as err:
             errors.append({"institution_name": item["institution_name"], "error": err.code})
             continue

@@ -89,7 +89,8 @@ python -m spendmax.db            # create or upgrade the database, print its sch
    sync says `NOT_READY`, sync again later.
 5. Back up regularly with `python -m spendmax.backup`. This writes
    owner-only snapshots to a `backups` folder beside the database and keeps the newest 10. Backups
-   contain access tokens, so keep them out of shared or cloud-synced folders.
+   hold your transactions, so keep them out of shared or cloud-synced folders.
+   Bank tokens aren't in them: if you lose the tokens file, link your banks again.
 
 Notes:
 - **Billing:** in Production, Plaid bills per linked bank (Item) for
@@ -119,8 +120,9 @@ never touch your real database or the network.
 - `.env`, the databases and backups live in
   `~/Library/Application Support/SpendMax` (set `SPENDMAX_HOME` to change it).
   Never put them on the Desktop or in Documents: iCloud may upload them.
-- Plaid keys live only in `.env`. Access tokens live only in the local SQLite
-  database and its backups. Neither is ever logged or sent to the browser.
+- Plaid keys live only in `.env`. Access tokens live only in an owner-only
+  file beside the database (`spendmax-live-tokens.json`), not in the database
+  or in backups made since schema v8. Neither is ever logged or sent to the browser.
 - A pre-commit check blocks secrets, databases and private files.
 - **If secrets may have leaked:** close the app and create a new secret in the
   Plaid Dashboard. Put it in `.env`, check that a sync works, then delete the
@@ -146,6 +148,7 @@ spendmax/
   plaid_gateway.py  the only module that talks to Plaid
   link.py           linking, reconnecting and removing Items
   backup.py         owner-only database snapshots
+  tokens.py         access tokens, in a file beside the database
   rotate_tokens.py  replace access tokens after a possible leak
   sync.py           /transactions/sync into SQLite
   categories.py     categories, Plaid-category rules, categorization

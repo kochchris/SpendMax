@@ -1,6 +1,6 @@
 import unittest
 
-from spendmax import db, link
+from spendmax import db, link, tokens
 from spendmax.plaid_gateway import PlaidError
 from tests.fakes import ACCOUNTS, FakeGateway
 
@@ -20,7 +20,7 @@ class SaveItemTests(unittest.TestCase):
         self.assertEqual(item.institution_name, "First Platypus Bank")
         self.assertEqual(item.account_names, [a.name for a in ACCOUNTS])
         self.assertEqual(self.count("accounts"), 2)
-        token = self.conn.execute("SELECT access_token FROM plaid_items").fetchone()[0]
+        token = tokens.get(self.conn, "item-1")
         self.assertEqual(token, "access-sandbox-fake-1")
 
     def test_relinking_same_item_updates_instead_of_duplicating(self):
@@ -30,7 +30,7 @@ class SaveItemTests(unittest.TestCase):
         self.assertEqual(first.id, second.id)
         self.assertEqual(self.count("plaid_items"), 1)
         self.assertEqual(self.count("accounts"), 2)
-        token = self.conn.execute("SELECT access_token FROM plaid_items").fetchone()[0]
+        token = tokens.get(self.conn, "item-1")
         self.assertEqual(token, "access-sandbox-fake-2")
 
     def test_token_kept_even_if_accounts_call_fails(self):
