@@ -44,7 +44,7 @@ function render(o) {
     ...(o.uncategorized.count ? [uncategorizedNotice(o.uncategorized, month)] : []),
     el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery)]),
     el("div", { className: "grid" }, [
-      el("div", {}, [dueCard(o), card("Settings", [choicesEditor(o.choices)])]),
+      el("div", {}, [dueCard(o), el("div", { className: "mac-only" }, [card("Settings", [choicesEditor(o.choices)])])]),
       el("div", {}, [card("Spending by category",
         [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month."),
           el("p", { style: "margin-bottom:0" }, [el("a", { href: `/spending?month=${month}`, textContent: "Compare with last month →" })])],

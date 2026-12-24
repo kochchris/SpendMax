@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
 
+from spendmax.access import Phone
+
 PLAID_ENVS = ("sandbox", "production")
 REQUIRED = ("PLAID_CLIENT_ID", "PLAID_SECRET")
 
@@ -31,6 +33,7 @@ class Config:
     plaid_client_id: str = field(repr=False)
     plaid_secret: str = field(repr=False)
     plaid_env: str = "sandbox"
+    phone: Phone | None = None  # set by `python -m spendmax.phone`
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -87,8 +90,13 @@ def load_config(
             f"PLAID_ENV must be one of {', '.join(PLAID_ENVS)}, got {plaid_env!r}"
         )
 
+    host, login = (merged.get(k, "").strip() for k in ("SPENDMAX_PHONE_HOST", "SPENDMAX_PHONE_LOGIN"))
+    if bool(host) != bool(login) or (host and not host.endswith(".ts.net")):
+        raise ConfigError("SPENDMAX_PHONE_HOST and SPENDMAX_PHONE_LOGIN don't look right. Run: python -m spendmax.phone")
+
     return Config(
         plaid_client_id=merged["PLAID_CLIENT_ID"].strip(),
         plaid_secret=merged["PLAID_SECRET"].strip(),
         plaid_env=plaid_env,
+        phone=Phone(host.lower(), login) if host else None,
     )

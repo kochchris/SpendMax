@@ -136,7 +136,8 @@ details table { margin-top: .5rem; }
 details th, details td, .compact td { padding: .4rem .25rem; }
 
 @media (max-width: 60rem) { .grid { grid-template-columns: minmax(0, 1fr); } }
-nav .more { display: none; }
+nav .more, .phone-only, .on-phone .mac-only { display: none; }
+.on-phone .phone-only { display: block; }
 @media (max-width: 46rem) {
   :root { --bar: 3.6rem; --safe-bottom: env(safe-area-inset-bottom, 0px); }
   body { padding: env(safe-area-inset-top, 0px) 0 calc(var(--bar) + var(--safe-bottom)); -webkit-text-size-adjust: 100%; }
