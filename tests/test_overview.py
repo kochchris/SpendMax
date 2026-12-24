@@ -129,6 +129,16 @@ class BillTests(OverviewCase):
                          [("Phone", "2026-12-23", None), ("Gold minimum", "2027-01-06", "Gold")])
         self.assertEqual((o["due"]["total_cents"], len(o["bills"])), (12000, 4))
 
+    def test_due_total_splits_must_pay_from_balances(self):
+        for n, (kind, cents) in enumerate((("minimum", 100), ("fixed", 20), ("statement", 3000), ("adjusted", 400))):
+            bills.save_bill(self.conn, kind, cents, 24 + n, payment_type=kind)
+        bills.save_bill(self.conn, "not due yet", 99999, 20, payment_type="minimum")
+        due = overview.overview(self.conn, "2026-12", WED)["due"]
+        self.assertEqual((due["total_cents"], due["must_pay_cents"], due["balances_cents"]), (3520, 120, 3400))
+        self.assertEqual([b["payment_type"] for b in due["bills"]], ["minimum", "fixed", "statement", "adjusted"])
+        with self.assertRaises(UserError):
+            bills.save_bill(self.conn, "x", 1, 1, payment_type="whatever")
+
     def test_edit_validate_and_delete(self):
         bill = bills.save_bill(self.conn, "Phone", 8000, 23)
         bills.save_bill(self.conn, "Phone", 8500, 24, None, bill)
@@ -158,11 +168,13 @@ class OverviewApiTests(unittest.TestCase):
                 self.assertEqual(c.put("/api/overview-choices", json=body).status_code, 200)
                 self.assertEqual(c.put("/api/targets/delivery_target_cents", json={"amount": "$1,250"}).status_code, 200)
                 self.assertEqual(c.put("/api/targets/delivery_target_cents", json={"amount": ""}).status_code, 400)
-                bill = c.post("/api/bills", json={"name": "Phone", "amount": "80", "due_day": 1}).json()["id"]
-                self.assertEqual(c.put(f"/api/bills/{bill}", json={"name": "Phone", "amount": "81", "due_day": 1}).status_code, 200)
+                bill = c.post("/api/bills", json={"name": "Phone", "amount": "80", "due_day": 1, "payment_type": "fixed"}).json()["id"]
+                self.assertEqual(c.put(f"/api/bills/{bill}", json={"name": "Phone", "amount": "81", "due_day": 1, "payment_type": "minimum"}).status_code, 200)
+                # Leaving the type out is refused, so an edit can never reset it by accident.
+                self.assertEqual(c.put(f"/api/bills/{bill}", json={"name": "Phone", "amount": "81", "due_day": 1}).status_code, 422)
                 o = c.get("/api/overview/2026-12").json()
-                self.assertEqual((o["cash"]["cents"], o["buffer"]["cents"], o["delivery"]["target_cents"], o["bills"][0]["amount_cents"]),
-                                 (45000, 45000, 125000, 8100))
+                self.assertEqual((o["cash"]["cents"], o["buffer"]["cents"], o["delivery"]["target_cents"], o["bills"][0]["payment_type"]),
+                                 (45000, 45000, 125000, "minimum"))
                 self.assertEqual(c.delete(f"/api/bills/{bill}").status_code, 200)
                 self.assertEqual(c.get("/api/overview/nope").status_code, 400)
                 self.assertEqual(c.put("/api/targets/buffer_target_cents", json={"amount": "1"},

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
@@ -27,6 +29,7 @@ class BillIn(BaseModel):
     amount: str = Field(max_length=20)
     due_day: int
     card_id: int | None = None
+    payment_type: Literal["minimum", "statement", "adjusted", "fixed"]
 
 
 @router.get("/overview/{month}")
@@ -48,12 +51,13 @@ def put_choices(body: ChoicesIn, conn=Depends(get_conn)) -> dict:
 
 @router.post("/bills")
 def post_bill(body: BillIn, conn=Depends(get_conn)) -> dict:
-    return {"id": bills.save_bill(conn, body.name, parse_money(body.amount), body.due_day, body.card_id)}
+    return {"id": bills.save_bill(conn, body.name, parse_money(body.amount), body.due_day, body.card_id,
+                                  payment_type=body.payment_type)}
 
 
 @router.put("/bills/{bill_id}")
 def put_bill(bill_id: int, body: BillIn, conn=Depends(get_conn)) -> dict:
-    bills.save_bill(conn, body.name, parse_money(body.amount), body.due_day, body.card_id, bill_id)
+    bills.save_bill(conn, body.name, parse_money(body.amount), body.due_day, body.card_id, bill_id, body.payment_type)
     return {"ok": True}
 
 

@@ -183,6 +183,12 @@ MIGRATIONS: list[str] = [
         card_id      INTEGER REFERENCES cards(id) ON DELETE SET NULL
     ) STRICT;
     """,
+    # 7: what a bill's amount is: a card's minimum, a balance paid to avoid
+    # interest (statement or adjusted), or a fixed bill
+    """
+    ALTER TABLE bills ADD COLUMN payment_type TEXT NOT NULL DEFAULT 'fixed'
+        CHECK (payment_type IN ('minimum', 'statement', 'adjusted', 'fixed'));
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
