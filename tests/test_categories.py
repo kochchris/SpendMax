@@ -61,6 +61,13 @@ class CategoryTests(unittest.TestCase):
         categories.set_transaction_category(self.conn, t1, None)
         self.assertEqual(tuple(self.category_of(t1)), (food, 0))
 
+    def test_bank_rule_cannot_call_a_transfer_in_income(self):
+        income = categories.create_category(self.conn, "Pay", kind="income")
+        t1, t2 = self.add_txn("t1", "TRANSFER_IN_TRANSFER_IN_FROM_APPS"), self.add_txn("t2", "INCOME_WAGES")
+        categories.set_rule(self.conn, "TRANSFER_IN", income)
+        categories.set_rule(self.conn, "INCOME", income)
+        self.assertEqual((self.category_of(t1)[0], self.category_of(t2)[0]), (None, income))
+
     def test_bad_rule_key_rejected(self):
         cid = categories.create_category(self.conn, "Food")
         for bad in ("", "FOOD AND DRINK", "FOOD;DROP"):

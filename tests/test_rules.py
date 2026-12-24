@@ -106,6 +106,18 @@ class EngineTests(RulesCase):
         self.assertEqual([self.filed(i) for i in ids], [None] * 6)
         self.assertEqual(self.month()[0].uncategorized_count, 6)
 
+    def test_transfers_in_are_income_only_by_name_or_by_hand(self):
+        self.rule("TRANSFER_IN", "Income", match_on="bank")
+        self.rule("Statement credit", "Income", direction="in")
+        venmo = self.add(-5000, "Venmo", "TRANSFER_IN_TRANSFER_IN_FROM_APPS")
+        chime = self.add(-4000, "CHIME FINANCIAL", "TRANSFER_IN_OTHER_TRANSFER_IN")
+        credit = self.add(-300, "STATEMENT CREDIT", "TRANSFER_IN_OTHER_TRANSFER_IN", account="cc")
+        rules.apply(self.conn)
+        self.assertEqual([self.filed(i) for i in (venmo, chime, credit)], [None, None, "Income"])
+        self.assertEqual(self.month()[0].income, 0)
+        categories.set_transaction_category(self.conn, venmo, self.cat["Income"])
+        self.assertEqual((self.filed(venmo), self.month()[0].income), ("Income", 5000))
+
     def test_transfers_between_linked_accounts_are_found(self):
         a = self.add(10000, "To savings", "TRANSFER_OUT_SAVINGS", day=3)
         b = self.add(-10000, "From checking", "TRANSFER_IN_SAVINGS", account="sav", day=5)
