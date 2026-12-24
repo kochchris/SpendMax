@@ -136,11 +136,48 @@ details table { margin-top: .5rem; }
 details th, details td, .compact td { padding: .4rem .25rem; }
 
 @media (max-width: 60rem) { .grid { grid-template-columns: minmax(0, 1fr); } }
+nav .more { display: none; }
 @media (max-width: 46rem) {
-  body { padding-left: 0; }
-  main { padding: 1.25rem 1rem 3rem; }
-  nav { position: static; width: auto; flex-direction: row; overflow-x: auto; align-items: center; padding: .5rem; border-right: 0; border-bottom: 1px solid var(--edge); }
-  nav .brand { padding: 0 .5rem; }
-  nav .tag { align-self: center; }
+  :root { --bar: 3.6rem; --safe-bottom: env(safe-area-inset-bottom, 0px); }
+  body { padding: env(safe-area-inset-top, 0px) 0 calc(var(--bar) + var(--safe-bottom)); -webkit-text-size-adjust: 100%; }
+  main { padding: 1.1rem 1rem 2rem; }
+
+  /* bottom tab bar; More opens the other pages above it */
+  nav { inset: auto 0 0 0; width: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0;
+        padding: 0 .25rem var(--safe-bottom); border-right: 0; border-top: 1px solid var(--edge); z-index: 4; }
+  nav .brand, nav .spacer, nav .tag { display: none; }
+  nav .tab, nav .more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; height: var(--bar);
+        padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: .7rem; color: var(--muted); }
+  nav .tab svg, nav .more svg { width: 23px; height: 23px; stroke: currentColor; }
+  nav .tab.active, nav .more.active { background: none; color: var(--accent); }
+  nav .tab.active svg { stroke: currentColor; }
+  nav .extra { display: none; }
+  nav.open .extra { display: flex; order: -1; grid-column: 1 / -1; min-height: 2.9rem; padding: 0 1rem; font-size: 1rem; }
+  #toast { bottom: calc(var(--bar) + var(--safe-bottom) + .75rem); width: max-content; max-width: calc(100vw - 2rem); }
+
+  /* finger-sized controls; under 16px, iPhones zoom in on every field */
+  button { min-height: 2.75rem; }
+  input:not([type=checkbox]), select { font-size: 16px; min-height: 2.75rem; }
+  input[type=checkbox] { width: 1.3rem; height: 1.3rem; }
+  label.row { min-height: 2.75rem; }
+  summary { padding: .6rem 0; font-size: .95rem; }
+  .stats { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .stat .value { font-size: 1.8rem; }
+  th, td { padding: .6rem .7rem; }
+
+  /* each transaction is a card, not a wide row */
+  table.txns, table.txns tbody { display: block; }
+  table.txns thead { display: none; }
+  table.txns tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .75rem; padding: .8rem 1rem; border-bottom: 1px solid var(--line); }
+  table.txns tr:last-child { border-bottom: 0; }
+  table.txns td { padding: 0; border: 0; }
+  table.txns td:nth-child(1) { grid-area: 2 / 1; font-size: .85rem; }
+  table.txns td:nth-child(2) { grid-area: 1 / 1; overflow-wrap: anywhere; }
+  table.txns td:nth-child(3) { grid-area: 2 / 2; font-size: .85rem; text-align: right; }
+  table.txns td:nth-child(4) { display: none; }
+  table.txns td:nth-child(5) { grid-area: 3 / 1 / auto / -1; margin-top: .5rem; }
+  table.txns td:nth-child(5) select { width: 100%; }
+  table.txns td:nth-child(6) { grid-area: 1 / 2; font-weight: 600; }
+  table.txns td[colspan] { grid-area: 1 / 1 / auto / -1; font-size: 1rem; }
 }
 @media (forced-colors: active) { .meter > div, .bars .fill { background: CanvasText; } }

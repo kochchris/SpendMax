@@ -81,6 +81,20 @@ class WebTests(unittest.TestCase):
                 self.assertNotRegex(html, r"<script(?![^>]*\ssrc=)")  # an inline script would silently not run
                 self.assertNotRegex(html, r"\son[a-z]+=")
 
+    def test_home_screen_app_files(self):
+        manifest = self.client.get("/static/manifest.webmanifest").json()
+        self.assertEqual((manifest["display"], manifest["start_url"]), ("standalone", "/"))
+        for path in [i["src"] for i in manifest["icons"]] + ["/static/icon-180.png", "/static/offline.html", "/sw.js"]:
+            self.assertEqual(self.client.get(path).status_code, 200, path)
+        self.assertIn("javascript", self.client.get("/sw.js").headers["content-type"])
+        for path in PAGES:
+            self.assertIn('rel="manifest"', self.client.get(path).text, path)
+
+    def test_only_the_message_page_is_saved_offline(self):
+        script = self.client.get("/sw.js").text
+        self.assertEqual((script.count(".add("), script.count(".put("), script.count("addAll")), (1, 0, 0))
+        self.assertIn("c.add(OFFLINE)", script)
+
     def test_api_docs_disabled(self):
         self.assertEqual(self.client.get("/docs").status_code, 404)
 
