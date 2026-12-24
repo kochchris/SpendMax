@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from spendmax.web import create_app
+from spendmax.web import PAGES, STATIC_DIR, create_app
 from tests.fakes import FakeGateway
 
 
@@ -67,6 +67,19 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/items").headers.get("cache-control"), "no-store")
         etag = self.client.get("/static/app.js").headers["etag"]
         self.assertEqual(self.client.get("/static/app.js", headers={"If-None-Match": etag}).status_code, 304)
+
+    def test_pages_allow_only_our_own_scripts(self):
+        for path, filename in PAGES.items():
+            with self.subTest(path=path):
+                headers = self.client.get(path).headers
+                rules = dict(r.split(" ", 1) for r in headers["content-security-policy"].split("; "))
+                self.assertEqual((rules["default-src"], rules["frame-ancestors"]), ("'none'", "'none'"))
+                self.assertNotIn("unsafe-inline", rules["script-src"])
+                self.assertEqual("plaid.com" in rules["script-src"], path == "/link")
+                self.assertEqual((headers["x-frame-options"], headers["x-content-type-options"]), ("DENY", "nosniff"))
+                html = (STATIC_DIR / filename).read_text()
+                self.assertNotRegex(html, r"<script(?![^>]*\ssrc=)")  # an inline script would silently not run
+                self.assertNotRegex(html, r"\son[a-z]+=")
 
     def test_api_docs_disabled(self):
         self.assertEqual(self.client.get("/docs").status_code, 404)
