@@ -13,6 +13,10 @@ const NAV = [
   ["/link", "Accounts", "M3 8 10 4l7 4ZM5 8v6M10 8v6M15 8v6M3 16h14"],
 ];
 
+// On a phone these sit in the bottom bar; the rest are under More.
+const TABS = ["/", "/transactions", "/spending", "/rewards"];
+const MORE_ICON = "M5 10h.01M10 10h.01M15 10h.01";
+
 function icon(path) {
   const ns = "http://www.w3.org/2000/svg";
   const root = document.createElementNS(ns, "svg");
@@ -27,10 +31,14 @@ function icon(path) {
 function renderNav() {
   const nav = el("nav", {}, [el("span", { className: "brand", textContent: "SpendMax" })]);
   for (const [href, label, path] of NAV) {
-    const link = el("a", { href }, [icon(path), label]);
-    if (location.pathname === href) { link.className = "active"; link.setAttribute("aria-current", "page"); }
+    const link = el("a", { href, className: TABS.includes(href) ? "tab" : "extra" }, [icon(path), label]);
+    if (location.pathname === href) { link.classList.add("active"); link.setAttribute("aria-current", "page"); }
     nav.append(link);
   }
+  const more = el("button", { type: "button", className: TABS.includes(location.pathname) ? "more" : "more active" }, [icon(MORE_ICON), "More"]);
+  more.setAttribute("aria-expanded", "false");
+  more.onclick = () => more.setAttribute("aria-expanded", String(nav.classList.toggle("open")));
+  nav.append(more);
   const badge = el("span", { className: "tag" });
   nav.append(el("span", { className: "spacer" }), badge);
   api("/api/status").then(({ plaid_env }) => {
@@ -51,11 +59,12 @@ function el(tag, props = {}, children = []) {
 
 async function api(path, { method = "GET", body } = {}) {
   const opts = { method };
+  if (method === "GET") opts.signal = AbortSignal.timeout(20000);  // a sleeping Mac never answers
   if (body !== undefined) {
     opts.headers = { "Content-Type": "application/json" };
     opts.body = JSON.stringify(body);
   }
-  const res = await fetch(path, opts);
+  const res = await fetch(path, opts).catch(() => { throw new Error("Can't reach SpendMax. Is your Mac awake and online?"); });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail;
@@ -208,3 +217,12 @@ async function syncNow(button) {
 }
 
 document.addEventListener("DOMContentLoaded", renderNav);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+// The Home Screen app stays open in the background, so refresh it after a while away.
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  const typing = document.activeElement?.matches("input, select");
+  if (matchMedia("(display-mode: standalone)").matches && !typing && hiddenAt && Date.now() - hiddenAt > 5 * 60000) location.reload();
+});

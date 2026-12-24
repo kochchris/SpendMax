@@ -180,6 +180,8 @@ def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> Fast
     def not_found(_: Request, err: NotFound) -> JSONResponse:
         return JSONResponse({"error": f"not found: {err}"}, status_code=404)
 
+    # At the root, because a service worker only covers pages below its own path.
+    app.add_api_route("/sw.js", _page("sw.js"), methods=["GET"], include_in_schema=False)
     for path, filename in PAGES.items():
         app.add_api_route(path, _page(filename), methods=["GET"], include_in_schema=False)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
