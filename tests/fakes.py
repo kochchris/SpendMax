@@ -39,6 +39,11 @@ class FakeGateway:
             raise PlaidError(self.balance_error)
         return getattr(self, "balances", {})
 
+    def get_cash_balances(self, access_token: str):
+        if getattr(self, "balance_error", None):
+            raise PlaidError(self.balance_error)
+        return getattr(self, "cash", {})
+
     def sync_transactions(self, access_token: str, cursor):
         from spendmax.plaid_gateway import SyncPage
         return SyncPage([], [], [], list(self.accounts), "cursor-fake", False, "HISTORICAL_UPDATE_COMPLETE")

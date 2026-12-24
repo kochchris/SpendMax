@@ -14,7 +14,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from spendmax import db
+from spendmax import cash, db
 from spendmax.categories import apply_rules, ensure_payment_buckets
 from spendmax.db import transaction
 from spendmax.link import upsert_accounts
@@ -167,6 +167,7 @@ def main() -> None:
     conn = db.open_for(cfg.plaid_env)
     try:
         results = sync_all(conn, gateway)
+        balance_errors = cash.refresh(conn, gateway)
     finally:
         conn.close()
     if not results:
@@ -180,6 +181,8 @@ def main() -> None:
         print(f"{name}: +{r.added} added, ~{r.modified} modified, -{r.removed} removed [{r.update_status}]")
         if r.update_status == "NOT_READY":
             print("  Plaid is still pulling history; run sync again in a minute.")
+    for e in balance_errors:
+        print(f"{e['institution_name'] or 'Unknown institution'}: balances not updated ({e['error']})")
 
 
 if __name__ == "__main__":

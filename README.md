@@ -1,29 +1,33 @@
 # SpendMax
 
-A personal, local-first app for zero-based budgeting and credit-card reward
-optimization, using your own bank data through [Plaid](https://plaid.com).
+A personal, local-first app for tracking cash, bills and spending, and for
+credit-card reward optimization, using your own bank data through [Plaid](https://plaid.com).
 Single user, runs only on your machine: SQLite for storage, a small FastAPI
 web UI on `127.0.0.1`.
 
 ## Features
 
-- **Overview:** what's ready to assign, income and spending over six months,
-  spending by category, and rewards. Light or dark follows your Mac.
+- **Overview:** cash on hand, your buffer and this week's delivery income
+  against targets you can edit, bills and card minimums due in the next 14
+  days, and spending by category. You choose which accounts and which income
+  category count. Light or dark follows your Mac.
 - **Accounts:** link banks and cards with Plaid Link, sync transactions
   incrementally, reconnect when a bank asks you to log in again, unlink.
-- **Budget:** zero-based. Income funds "Ready to assign", and you give every
-  dollar a job by assigning it to categories. Surpluses and overspending roll
-  forward month to month.
+- **Spending:** income and spending over six months, and each category this
+  month compared with last.
+- **Bills:** a list you keep by hand on the Overview. It doesn't know what
+  you've already paid.
 - **Categories:** your own categories, plus rules that map Plaid's
   categories to them. Pin any transaction by hand, and rules never override it.
   Archiving a category stops its rules: those transactions become
   uncategorized until you restore it or change the rule.
 - **Merchant rules:** file transactions by merchant name, direction and
   account type. Add them by hand or import a CSV, preview the result, then
-  apply. Anything unclear is left for you to review.
-- **Card payments:** each card has a bucket of cash set aside to pay it.
-  Purchases on the card fund it, payments draw it down, and "Ready to
-  assign" stays cash only.
+  apply. Anything unclear is left for you to review. Transfers in (Venmo,
+  Apple Cash, another bank) never count as income until you categorize them
+  or add a rule for that name.
+- **Card payments:** payments to a card are filed under that card, so they
+  never count as spending twice.
 - **Cards and Rewards:** describe each card's earning rules (bonus
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
@@ -63,7 +67,7 @@ Command-line helpers:
 ```sh
 python -m spendmax.sandbox_link  # link Plaid's test bank without a browser (sandbox only)
 python -m spendmax.seed_cards F  # rehearse adding cards from a JSON file (--apply to do it)
-python -m spendmax.sync          # pull new transactions for every linked bank
+python -m spendmax.sync          # pull new transactions and balances for every linked bank
 python -m spendmax.db            # create or upgrade the database, print its schema version
 ```
 
@@ -142,13 +146,15 @@ spendmax/
   sync.py           /transactions/sync into SQLite
   categories.py     categories, Plaid-category rules, categorization
   rules.py          merchant rules: decide, preview, apply
-  budget.py         zero-based budget math, card payment buckets
+  spending.py       monthly income and spending
+  cash.py           cash, buffer and delivery income, with their targets
+  bills.py          monthly bills and what's due soon
   rewards.py        reward engine, best card, monthly report
   card_balances.py  card balances and which cards are charging interest
   seed_cards.py     add cards from a JSON file
-  overview.py       the Overview page's monthly summary
+  overview.py       everything the Overview page shows
   web.py            FastAPI app, security middleware, link routes
-  routes_*.py       JSON API for budget and rewards
+  routes_*.py       JSON API for the pages
   static/           the pages (plain HTML + JS, no build step)
 .githooks/          pre-commit hook
 tools/              the secret check it runs

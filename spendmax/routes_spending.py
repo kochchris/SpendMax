@@ -1,4 +1,4 @@
-"""JSON API for budgeting: categories, rules, allocations, transactions, sync.
+"""JSON API for categories, rules, monthly spending, transactions and sync.
 
 Money arrives as decimal strings ("12.34") and is converted to cents on the
 server, so the browser never does float math on amounts. Money leaves as
@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from spendmax import budget, categories, overview, sync
+from spendmax import cash, categories, spending, sync
 from spendmax.errors import UserError
 from spendmax.money import to_cents
 from spendmax.web import get_conn, get_gateway
@@ -90,46 +90,11 @@ def remove_rule(plaid_category: str, conn=Depends(get_conn)) -> dict:
     return {"ok": True}
 
 
-# --- overview ------------------------------------------------------------
+# --- spending ------------------------------------------------------------
 
-@router.get("/overview/{month}")
-def get_overview(month: str, conn=Depends(get_conn)) -> dict:
-    return overview.overview(conn, month)
-
-
-# --- budget --------------------------------------------------------------
-
-class AllocationIn(BaseModel):
-    amount: str = Field(max_length=20)
-
-
-class StartIn(BaseModel):
-    start_month: str | None = None
-    starting_funds: str = Field(default="0", max_length=20)
-
-
-@router.get("/budget/{month}")
-def get_budget(month: str, conn=Depends(get_conn)) -> dict:
-    result = budget.month_budget(conn, month)
-    return asdict(result) | {"prev": budget.shift_month(month, -1), "next": budget.shift_month(month, 1)}
-
-
-@router.put("/allocations/{month}/{category_id}")
-def put_allocation(month: str, category_id: int, body: AllocationIn, conn=Depends(get_conn)) -> dict:
-    budget.set_allocation(conn, month, category_id, parse_money(body.amount))
-    return {"ok": True}
-
-
-@router.get("/settings/start")
-def get_start(conn=Depends(get_conn)) -> dict:
-    start, funds = budget.get_start(conn)
-    return {"start_month": start, "starting_funds_cents": funds}
-
-
-@router.put("/settings/start")
-def put_start(body: StartIn, conn=Depends(get_conn)) -> dict:
-    budget.set_start(conn, body.start_month or None, parse_money(body.starting_funds))
-    return {"ok": True}
+@router.get("/spending/{month}")
+def get_spending(month: str, conn=Depends(get_conn)) -> dict:
+    return spending.month_report(conn, month)
 
 
 # --- transactions & sync -------------------------------------------------
@@ -140,7 +105,7 @@ class TxnCategoryIn(BaseModel):
 
 @router.get("/transactions/{month}")
 def get_transactions(month: str, uncategorized: bool = False, conn=Depends(get_conn)) -> dict:
-    return {"transactions": budget.list_transactions(conn, month, uncategorized)}
+    return {"transactions": spending.list_transactions(conn, month, uncategorized)}
 
 
 @router.put("/transactions/{transaction_id}/category")
@@ -151,4 +116,5 @@ def put_txn_category(transaction_id: int, body: TxnCategoryIn, conn=Depends(get_
 
 @router.post("/sync")
 def post_sync(conn=Depends(get_conn), gateway=Depends(get_gateway)) -> dict:
-    return {"results": [asdict(r) for r in sync.sync_all(conn, gateway)]}
+    results = [asdict(r) for r in sync.sync_all(conn, gateway)]
+    return {"results": results, "balance_errors": cash.refresh(conn, gateway)}

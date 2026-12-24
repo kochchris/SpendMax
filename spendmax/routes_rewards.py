@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from spendmax import card_balances, rewards
-from spendmax.routes_budget import parse_money
+from spendmax.routes_spending import parse_money
 from spendmax.web import get_conn, get_gateway
 
 router = APIRouter(prefix="/api")

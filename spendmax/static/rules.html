@@ -110,7 +110,6 @@ function transactionTable(rows, columns) {
 }
 
 function renderPreview(p) {
-  const rta = p.ready_to_assign;
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const apply = el("button", { className: "primary", textContent: "Apply rules" });
   apply.onclick = () => run(async () => {
@@ -125,10 +124,8 @@ function renderPreview(p) {
       el("span", { style: "flex:1", textContent: `Preview only, nothing has changed. In ${monthLabel(p.month)}: ${plural(p.changes.length, "change")}, ${p.review.length} left for review, `
         + `${p.kept_manual} picked by hand and kept. Applying also changes ${plural(p.other_months, "transaction")} in other months.` }),
       el("button", { textContent: "Close", onclick: clearPreview }), apply])]),
-    el("div", { className: "stats" }, [["Ready to assign now", rta.before], ["Ready to assign after", rta.after]].map(([label, cents]) =>
+    el("div", { className: "stats" }, [["Income now", p.income.before], ["Income after", p.income.after]].map(([label, cents]) =>
       el("div", { className: "stat" }, [el("div", { className: "label", textContent: label }), el("div", { className: `value ${cents < 0 ? "neg" : ""}`, textContent: money(cents) })]))),
-    ...(p.payments.length ? [el("h2", { textContent: "Card buckets after" }), el("div", { className: "panel" }, [el("table", {}, [el("tbody", {}, p.payments.map((b) =>
-      el("tr", {}, [el("td", { textContent: b.name }), el("td", { className: `num ${b.available < 0 ? "neg" : ""}`, textContent: money(b.available) })])))])])] : []),
     el("h2", { textContent: `Changes (${p.changes.length})` }),
     ...(p.changes.length ? [
       el("p", { className: "muted", textContent: p.by_category.map((c) => `${c.name || "Needs review"} ${c.count}`).join(" · ") }),

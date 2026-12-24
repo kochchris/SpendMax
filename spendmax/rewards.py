@@ -12,8 +12,8 @@ is used up for its period (calendar month/quarter/year) the rest overflows
 to the next best. A card with no uncapped catch-all earns 1x on the rest.
 
 Only purchases earn (amount > 0); refunds are ignored. Spending in income
-or excluded budget categories never counts, and neither do Plaid categories
-that are never card purchases (NON_PURCHASE_PREFIXES), however you budget them.
+or excluded categories never counts, and neither do Plaid categories
+that are never card purchases (NON_PURCHASE_PREFIXES), however you file them.
 """
 
 from __future__ import annotations
@@ -206,7 +206,7 @@ def best_cards(conn, plaid_category: str | None, amount_cents: int = 10000,
 def rewards_report(conn, month: str) -> dict:
     """Earned vs. optimal for one month. Caps are replayed from Jan 1 so
     quarterly and yearly limits are honoured; only `month` is reported."""
-    from spendmax.budget import shift_month, validate_month
+    from spendmax.spending import shift_month, validate_month
 
     validate_month(month)
     cards, rules = load_cards(conn)
