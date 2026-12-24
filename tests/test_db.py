@@ -103,13 +103,6 @@ class ConstraintTests(unittest.TestCase):
         self.conn.execute("DELETE FROM plaid_items")
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0], 0)
 
-    def test_allocation_month_format_and_non_negative(self):
-        self.conn.execute("INSERT INTO categories (name) VALUES ('Groceries')")
-        self.conn.execute("INSERT INTO allocations VALUES ('2026-12', 1, 50000)")
-        for month, amount in (("2026-1", 100), ("2026-12-01", 100), ("2027-01", -1)):
-            with self.subTest(month=month, amount=amount), self.assertRaises(sqlite3.IntegrityError):
-                self.conn.execute("INSERT INTO allocations VALUES (?, 1, ?)", (month, amount))
-
     def test_reward_cap_needs_period(self):
         self.conn.execute("INSERT INTO cards (name) VALUES ('Test Card')")
         self.conn.execute(

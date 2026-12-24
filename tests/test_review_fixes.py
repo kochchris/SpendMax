@@ -15,7 +15,7 @@ from unittest import mock
 import httpx
 from fastapi.testclient import TestClient
 
-from spendmax import budget, categories, config, db, link, rewards, sync, web
+from spendmax import categories, config, db, link, rewards, spending, sync, web
 from spendmax.errors import UserError
 from spendmax.plaid_gateway import PlaidError, PlaidGateway
 from tests.fakes import FakeGateway
@@ -37,7 +37,7 @@ class ConnectionTests(unittest.TestCase):
             self.assertEqual(pool.submit(lambda: conn.execute("SELECT 1").fetchone()[0]).result(), 1)
 
     def test_parallel_requests_all_succeed(self):
-        paths = ["/api/budget/2026-12", "/api/categories", "/api/items"] * 30
+        paths = ["/api/spending/2026-12", "/api/categories", "/api/items"] * 30
         with TestClient(web.create_app(FakeGateway(), self.path), base_url="http://127.0.0.1",
                         raise_server_exceptions=False) as client:
             with ThreadPoolExecutor(3) as pool:
@@ -124,7 +124,7 @@ class ArchivedCategoryTests(unittest.TestCase):
         categories.update_category(conn, groceries, archived=True)
         # Uncategorized, not silently moved to the broader FOOD_AND_DRINK rule (Dining Out).
         self.assertEqual(filed(), [None, groceries])
-        self.assertEqual(budget.month_budget(conn, "2026-12").uncategorized_cents, 5000)
+        self.assertEqual(spending.uncategorized(conn, "2026-12")["out_cents"], 5000)
         categories.update_category(conn, groceries, archived=False)
         self.assertEqual(filed(), [groceries, groceries])
 

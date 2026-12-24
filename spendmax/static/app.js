@@ -4,7 +4,7 @@
 // [path, label, icon as 20x20 stroke paths]
 const NAV = [
   ["/", "Overview", "M3 9.5 10 3.5l7 6M5 8.5V16h10V8.5"],
-  ["/budget", "Budget", "M10 3v7l5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z"],
+  ["/spending", "Spending", "M10 3v7l5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z"],
   ["/transactions", "Transactions", "M4 6h12M4 10h12M4 14h8"],
   ["/categories", "Categories", "M3.5 3.5h6l7 7-6 6-7-7ZM6.8 6.8h.01"],
   ["/rules", "Rules", "M4 5h7M4 10h12M4 15h5M14 3v4M7 13v4"],
@@ -153,7 +153,7 @@ function monthSwitcher(month, onChange) {
   ]);
 }
 
-// --- notices shared by the Overview and Budget pages ---
+// --- notices shared by the Overview and Spending pages ---
 
 function setupNotices(categories, items, reload) {
   const out = [];
@@ -179,10 +179,11 @@ function syncProblemNotices(items) {
     el("a", { href: "/link", textContent: "Fix on the Accounts page →" })])];
 }
 
-function uncategorizedNotice(b, month) {
-  const n = b.uncategorized_count;
+function uncategorizedNotice(u, month) {
+  const n = u.count;
+  const sides = [u.in_cents && `${money(u.in_cents)} in`, u.out_cents && `${money(u.out_cents)} out`].filter(Boolean).join(", ");
   return el("div", { className: "notice" }, [
-    `${n} uncategorized transaction${n > 1 ? "s" : ""} (${money(-b.uncategorized_cents)}) this month ${n > 1 ? "aren't" : "isn't"} in the budget yet. `,
+    `${n} uncategorized transaction${n > 1 ? "s" : ""} (${sides}) in ${monthLabel(month)} ${n > 1 ? "aren't" : "isn't"} counted as income or spending yet. `,
     el("a", { href: `/transactions?month=${month}&uncategorized=1`, textContent: "Categorize →" })]);
 }
 
@@ -191,10 +192,11 @@ async function syncNow(button) {
   const old = button.textContent;
   button.textContent = "Syncing…";
   try {
-    const { results } = await api("/api/sync", { method: "POST" });
+    const { results, balance_errors } = await api("/api/sync", { method: "POST" });
     const failed = results.filter((r) => r.error);
     const added = results.reduce((n, r) => n + r.added, 0);
     if (failed.length) toast(`Sync failed for ${failed.map((r) => `${r.institution_name}: ${r.error}`).join(", ")}`, true);
+    else if (balance_errors.length) toast(`Balances not updated for ${balance_errors.map((e) => `${e.institution_name}: ${e.error}`).join(", ")}`, true);
     else toast(results.length ? `Synced: ${added} new transactions` : "No linked accounts yet");
     return results;
   } catch (e) {

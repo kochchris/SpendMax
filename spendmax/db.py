@@ -3,7 +3,7 @@
 Conventions:
 - Money is INTEGER cents. Plaid's sign convention is kept: positive
   amount_cents is money leaving the account, negative is money coming in.
-- Dates are ISO-8601 TEXT ('YYYY-MM-DD'); budget months are 'YYYY-MM'.
+- Dates are ISO-8601 TEXT ('YYYY-MM-DD'); months are 'YYYY-MM'.
 - Multipliers and point values are integers scaled by 100
   (3x -> 300, 1.25 cents/point -> 125).
 - No account numbers or masks are stored.
@@ -162,6 +162,26 @@ MIGRATIONS: list[str] = [
     ALTER TABLE cards ADD COLUMN balance_date TEXT;
     ALTER TABLE cards ADD COLUMN interest_override INTEGER CHECK (interest_override IN (0, 1));
     ALTER TABLE cards ADD COLUMN to_confirm TEXT;
+    """,
+    # 6: zero-based budgeting removed; cash balances, what the Overview counts
+    # (cash accounts, the buffer, delivery income), and a list of monthly bills
+    """
+    DROP TABLE allocations;
+    DELETE FROM settings WHERE key IN ('budget_start_month', 'starting_funds_cents');
+
+    ALTER TABLE accounts ADD COLUMN balance_cents INTEGER;
+    ALTER TABLE accounts ADD COLUMN balance_date TEXT;
+    ALTER TABLE accounts ADD COLUMN counts_as_cash INTEGER NOT NULL DEFAULT 0 CHECK (counts_as_cash IN (0, 1));
+    ALTER TABLE accounts ADD COLUMN is_buffer INTEGER NOT NULL DEFAULT 0 CHECK (is_buffer IN (0, 1));
+    ALTER TABLE categories ADD COLUMN is_delivery INTEGER NOT NULL DEFAULT 0 CHECK (is_delivery IN (0, 1));
+
+    CREATE TABLE bills (
+        id           INTEGER PRIMARY KEY,
+        name         TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+        due_day      INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+        card_id      INTEGER REFERENCES cards(id) ON DELETE SET NULL
+    ) STRICT;
     """,
 ]
 

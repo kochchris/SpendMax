@@ -1,11 +1,10 @@
-import random
 import tempfile
 import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from spendmax import budget, categories, db, link, rules, sync
+from spendmax import categories, db, link, rules, spending, sync
 from spendmax.errors import NotFound, UserError
 from spendmax.plaid_gateway import AccountInfo
 from spendmax.web import create_app
@@ -47,9 +46,10 @@ class RulesCase(unittest.TestCase):
         return self.conn.execute("SELECT c.name FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
                                  " WHERE t.id = ?", (txn_id,)).fetchone()[0]
 
-    def month(self):
-        b = budget.month_budget(self.conn, MONTH)
-        return b, {l.name: l.available for l in b.lines + b.payments}
+    def flow(self):
+        """(income, spending) for the month."""
+        [f] = spending.cash_flow(self.conn, MONTH, 1)
+        return f["income"], f["spending"]
 
 
 class EngineTests(RulesCase):
@@ -104,7 +104,7 @@ class EngineTests(RulesCase):
                self.add(8800, "SOME CARD PMT", PAYMENT)]
         rules.apply(self.conn)
         self.assertEqual([self.filed(i) for i in ids], [None] * 6)
-        self.assertEqual(self.month()[0].uncategorized_count, 6)
+        self.assertEqual(spending.uncategorized(self.conn, MONTH)["count"], 6)
 
     def test_transfers_in_are_income_only_by_name_or_by_hand(self):
         self.rule("TRANSFER_IN", "Income", match_on="bank")
@@ -114,9 +114,9 @@ class EngineTests(RulesCase):
         credit = self.add(-300, "STATEMENT CREDIT", "TRANSFER_IN_OTHER_TRANSFER_IN", account="cc")
         rules.apply(self.conn)
         self.assertEqual([self.filed(i) for i in (venmo, chime, credit)], [None, None, "Income"])
-        self.assertEqual(self.month()[0].income, 0)
+        self.assertEqual(self.flow()[0], 300)  # the card reward only
         categories.set_transaction_category(self.conn, venmo, self.cat["Income"])
-        self.assertEqual((self.filed(venmo), self.month()[0].income), ("Income", 5000))
+        self.assertEqual((self.filed(venmo), self.flow()[0]), ("Income", 5300))
 
     def test_transfers_between_linked_accounts_are_found(self):
         a = self.add(10000, "To savings", "TRANSFER_OUT_SAVINGS", day=3)
@@ -124,7 +124,7 @@ class EngineTests(RulesCase):
         late = self.add(-10000, "From checking", "TRANSFER_IN_SAVINGS", account="sav", day=20)
         rules.apply(self.conn)
         self.assertEqual([self.filed(i) for i in (a, b, late)], ["Transfers", "Transfers", None])
-        self.assertEqual(self.month()[0].ready_to_assign, 0)
+        self.assertEqual(self.flow(), (0, 0))
 
     def test_investment_and_loan_accounts_are_not_cash(self):
         pay = self.add(30000, "Car lender", "LOAN_PAYMENTS_CAR_PAYMENT")
@@ -134,8 +134,7 @@ class EngineTests(RulesCase):
         self.add(-500, "Dividend", "INCOME_DIVIDENDS", account="inv")
         rules.apply(self.conn)
         self.assertEqual([self.filed(i) for i in (pay, loan_side, moved)], ["Loan Payments", "Transfers", None])
-        b, left = self.month()
-        self.assertEqual((b.income, b.ready_to_assign, left["Loan Payments"]), (0, 0, -30000))
+        self.assertEqual(self.flow(), (0, 30000))
 
     def test_refund_follows_original_even_if_pinned(self):
         buy = self.add(3000, "Amazon", "GENERAL_MERCHANDISE_ONLINE", account="cc", day=2)
@@ -200,58 +199,20 @@ class EngineTests(RulesCase):
 
 
 class PaymentBucketTests(RulesCase):
-    def test_purchase_funds_bucket_and_payment_draws_it_down(self):
-        budget.set_start(self.conn, MONTH, 100000)
-        budget.set_allocation(self.conn, MONTH, self.cat["Groceries"], 30000)
+    def test_card_purchases_are_spending_and_payments_are_not(self):
         self.add(20000, "Market", "FOOD_AND_DRINK_GROCERIES", account="cc", day=2)
         self.add(-5000, "Market", "FOOD_AND_DRINK_GROCERIES", account="cc", day=3)
-        rules.apply(self.conn)
-        b, left = self.month()
-        self.assertEqual((b.ready_to_assign, left["Groceries"], left["Gold Card"]), (70000, 15000, 15000))
-
         out = self.add(15000, "CARD AUTOPAY", PAYMENT, day=10)
         self.add(-15000, "PAYMENT THANK YOU", PAYMENT, account="cc", day=11)
         rules.apply(self.conn)
-        b, left = self.month()
-        self.assertEqual((b.ready_to_assign, left["Groceries"], left["Gold Card"]), (70000, 15000, 0))
-        self.assertEqual(self.filed(out), "Gold Card")
-        self.assertEqual(b.income, 0)
+        self.assertEqual((self.filed(out), self.flow()), ("Gold Card", (0, 15000)))
 
-    def test_paying_old_debt_shows_short_until_assigned(self):
-        budget.set_start(self.conn, MONTH, 100000)
-        self.add(40000, "CARD AUTOPAY", PAYMENT, day=10)
-        self.add(-40000, "PAYMENT THANK YOU", PAYMENT, account="cc", day=10)
-        rules.apply(self.conn)
-        b, left = self.month()
-        self.assertEqual((b.ready_to_assign, left["Gold Card"]), (100000, -40000))
-        budget.set_allocation(self.conn, MONTH, self.cat["Gold Card"], 40000)
-        b, left = self.month()
-        self.assertEqual((b.ready_to_assign, left["Gold Card"], b.assigned), (60000, 0, 40000))
-
-    def test_linking_a_card_with_old_debt_leaves_ready_to_assign_alone(self):
-        budget.set_start(self.conn, MONTH, 100000)
-        self.add(4200000, "Old purchases", "GENERAL_MERCHANDISE", account="cc", month="2026-08")
-        rules.apply(self.conn)
-        b, left = self.month()
-        self.assertEqual((b.ready_to_assign, left["Gold Card"]), (100000, 0))
-
-    def test_rewards_credited_to_a_card_are_not_cash(self):
-        cid = categories.create_category(self.conn, "Rewards", kind="income"); self.refresh()
-        self.rule("Cashback", "Rewards", direction="in")
-        on_card = self.add(-2500, "CASHBACK CREDIT", account="cc")
-        self.add(-1000, "CASHBACK DEPOSIT")
-        rules.apply(self.conn)
-        b, left = self.month()
-        self.assertEqual((self.filed(on_card), b.income, b.ready_to_assign, left["Gold Card"]), ("Rewards", 1000, 1000, 0))
-        self.assertTrue(cid)
-
-    def test_unlinked_card_draws_from_cash_side_then_merges_once_linked(self):
+    def test_unlinked_card_bucket_merges_once_the_card_is_linked(self):
         categories.create_category(self.conn, "Discover", kind="payment"); self.refresh()
         self.rule("Discover", "Discover", direction="out", scope="cash")
-        budget.set_allocation(self.conn, MONTH, self.cat["Discover"], 6000)
-        self.add(10000, "DISCOVER E-PAYMENT", PAYMENT)
+        paid = self.add(10000, "DISCOVER E-PAYMENT", PAYMENT)
         rules.apply(self.conn)
-        self.assertEqual(self.month()[1]["Discover"], -4000)
+        self.assertEqual(self.filed(paid), "Discover")
 
         self.conn.execute("INSERT INTO accounts (item_id, plaid_account_id, name, type) VALUES (1, 'disc', 'Discover it', 'credit')")
         categories.ensure_payment_buckets(self.conn); self.refresh()
@@ -259,9 +220,9 @@ class PaymentBucketTests(RulesCase):
         with self.assertRaises(UserError):
             categories.merge_payment_bucket(self.conn, self.cat["Discover it"], self.cat["Gold Card"])
         categories.merge_payment_bucket(self.conn, self.cat["Discover"], self.cat["Discover it"])
-        left = self.month()[1]
-        self.assertNotIn("Discover", left)
-        self.assertEqual(left["Discover it"], -4000)  # counted once
+        self.refresh()
+        self.assertNotIn("Discover", self.cat)
+        self.assertEqual((self.filed(paid), self.flow()), ("Discover it", (0, 0)))
 
     def test_linked_bucket_is_protected_and_seeding_ignores_buckets(self):
         for change in ({"kind": "expense"}, {"archived": True}):
@@ -271,48 +232,20 @@ class PaymentBucketTests(RulesCase):
         link.save_item(conn, FakeGateway(accounts=ACCOUNTS), "p")
         categories.seed_defaults(conn)  # a bucket alone doesn't count as "has categories"
 
-    def test_every_dollar_of_cash_is_somewhere(self):
-        """Cash = ready to assign + categories + buckets, for random histories."""
-        rng = random.Random(7)
-        spend = [("Market", "FOOD_AND_DRINK_GROCERIES"), ("Cinema", "ENTERTAINMENT"), ("Interest", "BANK_FEES")]
-        for round_ in range(25):
-            self.conn.execute("DELETE FROM transactions"); self.conn.execute("DELETE FROM allocations")
-            cash = start = rng.randrange(0, 500000)
-            budget.set_start(self.conn, MONTH, start)
-            for i in range(30):
-                day, cents = rng.randrange(1, 28), rng.randrange(100, 90000) * 100 + i  # unique amounts
-                move = rng.choice(["cash", "card", "card", "refund", "pay", "income", "transfer"])
-                name, plaid = rng.choice(spend)
-                if move == "cash": self.add(cents, name, plaid, day=day); cash -= cents
-                if move == "card": self.add(cents, name, plaid, account="cc", day=day)
-                if move == "refund": self.add(-cents, name, plaid, account="cc", day=day)
-                if move == "income": self.add(-cents, "Payroll", "INCOME_WAGES", day=day); cash += cents
-                if move == "pay":
-                    self.add(cents, "Autopay", PAYMENT, day=day); cash -= cents
-                    self.add(-cents, "Thank you", PAYMENT, account="cc", day=day + 1)
-                if move == "transfer":
-                    self.add(cents, "Move", "TRANSFER_OUT_SAVINGS", day=day)
-                    self.add(-cents, "Move", "TRANSFER_IN_SAVINGS", account="sav", day=day)
-            for name in ("Groceries", "Entertainment", "Gold Card"):
-                budget.set_allocation(self.conn, MONTH, self.cat[name], rng.randrange(0, 90000))
-            rules.apply(self.conn)
-            b, left = self.month()
-            self.assertEqual(b.uncategorized_count, 0)
-            self.assertEqual(b.ready_to_assign + sum(left.values()), cash, f"round {round_}")
-
 
 class ImportTests(RulesCase):
     HEAD = "match,pattern,direction,account,action,category,kind,group,replaces\n"
 
     def test_import_creates_renames_and_drafts(self):
-        budget.set_allocation(self.conn, MONTH, self.cat["Dining Out"], 5000)
+        old_id = self.cat["Dining Out"]
         out = rules.import_csv(self.conn, "\ufeff" + self.HEAD
                                + "name,Chipotle,,,,Eating out,,,Dining Out\n"
                                + "name,DoorDash,in,cash,,Income: Delivery,income,,\n"
                                + ",,,,,Taxes,expense,Bills,\n"
                                + "bank,TRANSFER_OUT_WITHDRAWAL,,,review,,,,\n\n")
         self.assertEqual(out, {"rules": 3, "created": ["Income: Delivery", "Taxes"], "renamed": ["Dining Out → Eating out"]})
-        self.assertEqual(self.month()[1]["Eating out"], 5000)  # assigned money kept
+        self.refresh()
+        self.assertEqual(self.cat["Eating out"], old_id)  # same category, so its history is kept
         self.assertFalse(any(r["active"] for r in rules.list_rules(self.conn)))
 
     def test_bad_row_imports_nothing(self):
@@ -333,9 +266,9 @@ class RulesApiTests(unittest.TestCase):
             c.post("/api/exchange", json={"public_token": "p"})
             c.post("/api/categories/seed")
             self.assertEqual(c.get("/rules").status_code, 200)
-            self.assertEqual([p["name"] for p in c.get("/api/budget/2026-12").json()["payments"]], ["Plaid Credit Card"])
             self.assertEqual(c.post("/api/merchant-rules/import", json={"csv": "pattern,category\nChewy,Pet\n"}).json()["rules"], 1)
-            self.assertEqual(c.post("/api/merchant-rules/preview/2026-12").json()["changes"], [])
+            preview = c.post("/api/merchant-rules/preview/2026-12").json()
+            self.assertEqual((preview["changes"], preview["income"]), ([], {"before": 0, "after": 0}))
             self.assertFalse(c.get("/api/merchant-rules").json()["enabled"])
             self.assertEqual(c.post("/api/merchant-rules/apply").json(), {"changed": 0})
             [rule] = c.get("/api/merchant-rules").json()["rules"]

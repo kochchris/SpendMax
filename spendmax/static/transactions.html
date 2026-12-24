@@ -59,7 +59,7 @@ function categorySelect(t) {
   let group;
   let parent = sel;
   for (const c of categories) {
-    const g = c.kind === "expense" ? (c.group_name || "Ungrouped") : c.kind === "income" ? "Income" : c.kind === "payment" ? "Card payments" : "Not budgeted";
+    const g = c.kind === "expense" ? (c.group_name || "Ungrouped") : c.kind === "income" ? "Income" : c.kind === "payment" ? "Card payments" : "Not counted";
     if (g !== group) { group = g; parent = el("optgroup", { label: g }); sel.append(parent); }
     parent.append(el("option", { value: String(c.id), textContent: c.name }));
   }

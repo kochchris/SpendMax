@@ -1,10 +1,10 @@
-"""Budget categories, Plaid-category rules, and transaction categorization.
+"""Categories, Plaid-category rules, and transaction categorization.
 
 A category's kind is one of:
-- expense:  budgeted; money is assigned to it
-- income:   inflows here fund "ready to assign"
-- excluded: ignored by the budget (transfers)
-- payment:  a card's payment bucket: cash set aside to pay that card
+- expense:  counts as spending
+- income:   counts as income
+- excluded: counts as neither (transfers)
+- payment:  payments to one card; also counts as neither
 
 Transactions get a category either from a rule (category_manual = 0,
 recomputed whenever rules or data change) or from you (category_manual = 1,
@@ -111,10 +111,6 @@ def merge_payment_bucket(conn, category_id: int, into_id: int) -> None:
     if kinds[category_id]["card_account_id"] is not None or kinds[into_id]["card_account_id"] is None:
         raise UserError("only an unlinked card's bucket can be merged, and only into a linked card's")
     with transaction(conn):
-        conn.execute("INSERT INTO allocations (month, category_id, amount_cents)"
-                     " SELECT month, ?, amount_cents FROM allocations WHERE category_id = ?"
-                     " ON CONFLICT (month, category_id) DO UPDATE SET amount_cents = amount_cents + excluded.amount_cents",
-                     (into_id, category_id))
         for table in ("transactions", "category_rules", "merchant_rules"):
             conn.execute(f"UPDATE {table} SET category_id = ? WHERE category_id = ?", (into_id, category_id))
         conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
@@ -160,7 +156,7 @@ def apply_rules(conn) -> None:
     """Recompute every rule-assigned category (longest matching prefix wins).
 
     If the winning rule points at an archived category, the transaction is left
-    uncategorized so it shows up in the budget's notice instead of vanishing.
+    uncategorized so it shows up in the uncategorized notice instead of vanishing.
     The same goes for transfers in that a rule would call income: only you can.
     Once merchant rules have been applied, that engine decides instead.
     """
@@ -262,9 +258,9 @@ DEFAULT_RULES = {
 
 
 def seed_defaults(conn) -> None:
-    """Create a starter set of categories and rules on an empty budget."""
+    """Create a starter set of categories and rules when there are none yet."""
     if conn.execute("SELECT COUNT(*) FROM categories WHERE is_payment = 0").fetchone()[0]:
-        raise UserError("categories already exist; defaults are only for an empty budget")
+        raise UserError("categories already exist; defaults are only for a fresh start")
     with transaction(conn):
         ids = {name: create_category(conn, name, group, kind) for name, group, kind in DEFAULT_CATEGORIES}
         conn.executemany(

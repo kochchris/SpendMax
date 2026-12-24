@@ -10,16 +10,16 @@
 <body>
 <main>
   <h1>Categories</h1>
-  <p class="muted"><b>Expense</b> categories get money assigned. <b>Income</b> funds "Ready to assign".
-    <b>Not budgeted</b> is for transfers between your accounts. <b>Card payment</b>
-    holds the money set aside to pay a card, and each linked card gets one automatically.</p>
+  <p class="muted"><b>Expense</b> categories count as spending and <b>Income</b> as income.
+    <b>Not counted</b> is for transfers between your accounts. <b>Card payment</b>
+    tracks payments to a card, and each linked card gets one automatically.</p>
 
   <div class="card">
     <form id="newCat" class="row">
       <input id="newName" placeholder="New category name" required maxlength="60">
       <input id="newGroup" placeholder="Group (optional)" maxlength="60" list="groups">
       <datalist id="groups"></datalist>
-      <select id="newKind"><option value="expense">Expense</option><option value="income">Income</option><option value="excluded">Not budgeted</option><option value="payment">Payment to an unlinked card</option></select>
+      <select id="newKind"><option value="expense">Expense</option><option value="income">Income</option><option value="excluded">Not counted</option><option value="payment">Payment to an unlinked card</option></select>
       <button class="primary">Add</button>
     </form>
   </div>
@@ -48,7 +48,7 @@
 </main>
 
 <script>
-const KIND_LABEL = { expense: "Expense", income: "Income", excluded: "Not budgeted", payment: "Card payment" };
+const KIND_LABEL = { expense: "Expense", income: "Income", excluded: "Not counted", payment: "Card payment" };
 let categories = [];
 
 async function patch(id, body) {
@@ -84,7 +84,7 @@ function renderCategories() {
   const body = document.getElementById("cats");
   body.replaceChildren();
   if (!categories.length) {
-    body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: "No categories yet. Add one above, or create the defaults from the Budget page." })]));
+    body.append(el("tr", {}, [el("td", { colSpan: 4, className: "muted", textContent: "No categories yet. Add one above, or create the defaults from the Overview." })]));
   }
   for (const c of categories) {
     const kind = el("select", { disabled: c.archived || Boolean(c.card_account_id) });

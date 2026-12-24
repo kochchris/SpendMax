@@ -31,7 +31,7 @@ log = logging.getLogger("spendmax.web")
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 STATIC_DIR = Path(__file__).parent / "static"
-PAGES = {"/": "overview.html", "/budget": "budget.html", "/transactions": "transactions.html",
+PAGES = {"/": "overview.html", "/spending": "spending.html", "/transactions": "transactions.html",
          "/categories": "categories.html", "/rules": "rules.html", "/cards": "cards.html",
          "/rewards": "rewards.html", "/link": "link.html"}
 
@@ -103,9 +103,10 @@ def _item_json(item: link.LinkedItem) -> dict:
 # --- app -----------------------------------------------------------------
 
 def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> FastAPI:
-    from spendmax.routes_budget import router as budget_router
+    from spendmax.routes_overview import router as overview_router
     from spendmax.routes_rewards import router as rewards_router
     from spendmax.routes_rules import router as rules_router
+    from spendmax.routes_spending import router as spending_router
 
     conn = db.init_db(db_path)
     try:
@@ -159,7 +160,8 @@ def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox") -> Fast
         app.add_api_route(path, _page(filename), methods=["GET"], include_in_schema=False)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(link_router)
-    app.include_router(budget_router)
+    app.include_router(overview_router)
+    app.include_router(spending_router)
     app.include_router(rewards_router)
     app.include_router(rules_router)
     return app

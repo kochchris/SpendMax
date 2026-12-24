@@ -8,9 +8,9 @@ Order of precedence for a transaction:
 4. card payments and transfers, confirmed by finding their other half in
    another linked account; anything unconfirmed is left for review
 5. the plain bank-category rules in categories.py
-Transactions inside investment and loan accounts aren't budget cash or card
+Transactions inside investment and loan accounts aren't everyday cash or card
 spending, so they're set aside as transfers. Moving cash into one of those
-accounts is left for review: that money has left the budget.
+accounts is left for review: that money has left your everyday cash.
 
 Money transferred in (Venmo, Apple Cash, another bank) is never filed as income
 on the bank's word alone: that takes your own pick or a merchant name rule.
@@ -30,7 +30,7 @@ import re
 import sqlite3
 from collections import Counter, defaultdict
 
-from spendmax import budget
+from spendmax import spending
 from spendmax.categories import KINDS, create_category
 from spendmax.db import get_setting, set_setting, transaction
 from spendmax.errors import NotFound, UserError
@@ -115,7 +115,7 @@ def import_csv(conn, text: str) -> dict:
     """Create missing categories and draft rules from CSV; all rows or none.
 
     A row with a category but no pattern only creates the category. `replaces`
-    renames an existing category, which keeps its history and assigned money.
+    renames an existing category, which keeps its history.
     """
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     if not reader.fieldnames or not {"pattern", "category"} <= set(reader.fieldnames):
@@ -344,14 +344,14 @@ def _filed(conn) -> dict[int, int | None]:
 
 def preview(conn, month: str) -> dict:
     """What apply() would do, computed for real and then rolled back."""
-    budget.validate_month(month)
+    spending.validate_month(month)
     conn.execute("BEGIN")
     try:
-        before, before_budget = _filed(conn), budget.month_budget(conn, month)
+        before, [before_flow] = _filed(conn), spending.cash_flow(conn, month, 1)
         reasons = _activate_and_run(conn)
-        after, after_budget = _filed(conn), budget.month_budget(conn, month)
+        after, [after_flow] = _filed(conn), spending.cash_flow(conn, month, 1)
         names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM categories")}
-        rows = budget.list_transactions(conn, month)
+        rows = spending.list_transactions(conn, month)
     finally:
         conn.execute("ROLLBACK")
 
@@ -368,6 +368,5 @@ def preview(conn, month: str) -> dict:
         "review": [line(t) for t in rows if after[t["id"]] is None],
         "other_months": sum(before[k] != after[k] for k in after) - len(changes),
         "kept_manual": sum(t["category_manual"] for t in rows),
-        "ready_to_assign": {"before": before_budget.ready_to_assign, "after": after_budget.ready_to_assign},
-        "payments": [{"name": p.name, "available": p.available} for p in after_budget.payments],
+        "income": {"before": before_flow["income"], "after": after_flow["income"]},
     }
