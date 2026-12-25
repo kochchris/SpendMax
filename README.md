@@ -182,4 +182,3 @@ docs/          operating notes
 See [docs/OPERATIONS.md](docs/OPERATIONS.md) for backups, token rotation, phone
 setup and the full module list.
 
-I built SpendMax with Claude Code as a coding assistant.
