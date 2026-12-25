@@ -1,7 +1,69 @@
 let month = currentMonthParam();
 
+// --- merchant -> category ---
+
+const catBox = document.getElementById("bCat");
+const merchantBox = document.getElementById("bMerchant");
+let lookup = { name: "", match: null, ready: Promise.resolve() };
+let filled = null;  // the category we typed for you, so a new merchant can replace it
+
+// "Transportation: Gas" -> "Gas"
+const shortLabel = (code) => plaidLabel(code).split(": ").pop();
+
+// Looks the merchant up once per name, and fills in the category if it's known.
+function resolveMerchant() {
+  const name = merchantBox.value.trim();
+  if (name === lookup.name) return lookup.ready;
+  const mine = lookup = { name, match: null };
+  mine.ready = (async () => {
+    try {
+      const { match } = name ? await api(`/api/merchant-category?merchant=${encodeURIComponent(name)}`) : { match: null };
+      if (mine !== lookup) return;  // you've typed another name since
+      mine.match = match;
+    } catch (err) {
+      if (mine === lookup) lookup = { name: null, match: null, ready: Promise.resolve() };  // so trying again asks again
+      throw err;
+    }
+    if (mine.match) catBox.value = filled = plaidLabel(mine.match.reward_category);
+    else if (filled !== null && catBox.value === filled) { catBox.value = ""; filled = null; }  // it was the last merchant's
+    showLookup();
+  })();
+  return mine.ready;
+}
+
+function showLookup() {
+  const { name, match } = lookup;
+  const code = plaidCode(catBox.value);
+  const box = document.getElementById("lookup");
+  box.replaceChildren();
+  if (!name) return;
+  if (match && code === match.reward_category) {
+    box.append(el("strong", { textContent: `${name} codes as ${shortLabel(code)}` }));
+    if (match.note) box.append(el("div", { className: "sub", textContent: match.note }));
+    return;
+  }
+  box.append(el("span", { textContent: match ? `${name} is saved as ${shortLabel(match.reward_category)}. ` : `No category saved for ${name}. ` }));
+  if (!code) { box.append("Pick one to rank your cards."); return; }
+  box.append(el("button", { type: "button", className: "mac-only", textContent: `Save ${name} as ${shortLabel(code)}`, onclick: async (e) => {
+    e.target.disabled = true;
+    try {
+      await api("/api/merchant-category", { method: "PUT", body: { merchant: name, category: code } });
+      toast("Saved for next time");
+      lookup = { name: null, match: null, ready: Promise.resolve() };
+      await resolveMerchant();
+    } catch (err) { toast(err.message, true); e.target.disabled = false; }
+  } }));
+}
+
 async function rankCards(e) {
   e?.preventDefault();
+  try { await resolveMerchant(); } catch (err) { toast(err.message, true); return; }
+  showLookup();
+  if (lookup.name && !catBox.value.trim()) {
+    document.getElementById("bestTable").style.display = "none";
+    catBox.focus();
+    return;
+  }
   const cat = plaidCode(document.getElementById("bCat").value);
   const amount = document.getElementById("bAmount").value || "100";
   try {
@@ -75,4 +137,9 @@ async function loadCategories() {
 }
 
 document.getElementById("bestForm").addEventListener("submit", rankCards);
+merchantBox.addEventListener("change", () => {
+  document.getElementById("bestTable").style.display = "none";  // it ranked the last merchant
+  resolveMerchant().catch(() => {});  // ranking reports the error
+});
+catBox.addEventListener("change", showLookup);
 document.addEventListener("DOMContentLoaded", () => { loadReport(); loadCategories().catch(() => {}); });

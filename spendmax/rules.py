@@ -17,6 +17,9 @@ on the bank's word alone: that takes your own pick or a merchant name rule.
 
 "Review" means uncategorized: SpendMax asks instead of guessing.
 
+Rules marked lookup_only are for the card lookup (merchants.py) and never
+decide anything here.
+
 New rules are drafts. Nothing here affects your data until apply(), and
 preview() runs exactly the same code inside a transaction it rolls back.
 """
@@ -63,7 +66,7 @@ def is_enabled(conn) -> bool:
 
 
 def list_rules(conn) -> list[dict]:
-    return [dict(r) | {"active": bool(r["active"])} for r in conn.execute(
+    return [dict(r) | {"active": bool(r["active"]), "lookup_only": bool(r["lookup_only"])} for r in conn.execute(
         "SELECT r.*, c.name AS category_name FROM merchant_rules r LEFT JOIN categories c ON c.id = r.category_id"
         " ORDER BY r.active, r.match_on DESC, r.pattern, r.direction, r.scope")]
 
@@ -99,10 +102,10 @@ def add_draft(conn, pattern: str, *, match_on: str = "name", direction: str = "a
 
 def delete_rule(conn, rule_id: int) -> None:
     with transaction(conn):
-        row = conn.execute("DELETE FROM merchant_rules WHERE id = ? RETURNING active", (rule_id,)).fetchall()
+        row = conn.execute("DELETE FROM merchant_rules WHERE id = ? RETURNING active, lookup_only", (rule_id,)).fetchall()
         if not row:
             raise NotFound(f"rule {rule_id}")
-        if row[0]["active"] and is_enabled(conn):
+        if row[0]["active"] and not row[0]["lookup_only"] and is_enabled(conn):
             categorize(conn)
 
 
@@ -187,7 +190,7 @@ class _Engine:
     def __init__(self, conn):
         self.categories = {r["id"]: r for r in conn.execute("SELECT * FROM categories")}
         self.buckets = {r["card_account_id"]: r["id"] for r in self.categories.values() if r["card_account_id"]}
-        self.rules = sorted(conn.execute("SELECT * FROM merchant_rules WHERE active = 1"), key=_rank, reverse=True)
+        self.rules = sorted(conn.execute("SELECT * FROM merchant_rules WHERE active = 1 AND lookup_only = 0"), key=_rank, reverse=True)
         self.bank_rules = sorted(conn.execute("SELECT * FROM category_rules"),
                                  key=lambda r: len(r["plaid_category"]), reverse=True)
         self.txns = conn.execute(
@@ -322,6 +325,11 @@ def categorize(conn: sqlite3.Connection) -> dict[int, str]:
 # --- preview and apply ---------------------------------------------------
 
 def _activate_and_run(conn) -> dict[int, str]:
+    # A draft replaces the active rule with the same match, but keeps what the card lookup knows.
+    conn.execute("UPDATE merchant_rules SET reward_category = (SELECT a.reward_category FROM merchant_rules a WHERE a.active = 1"
+                 " AND a.match_on = merchant_rules.match_on AND a.pattern = merchant_rules.pattern"
+                 " AND a.direction = merchant_rules.direction AND a.scope = merchant_rules.scope)"
+                 " WHERE active = 0 AND reward_category IS NULL")
     conn.execute("DELETE FROM merchant_rules WHERE active = 1 AND EXISTS (SELECT 1 FROM merchant_rules d WHERE d.active = 0"
                  " AND d.match_on = merchant_rules.match_on AND d.pattern = merchant_rules.pattern"
                  " AND d.direction = merchant_rules.direction AND d.scope = merchant_rules.scope)")

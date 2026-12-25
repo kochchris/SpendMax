@@ -20,11 +20,13 @@
   <h2 style="margin-top:0">Which card should I use?</h2>
   <div class="card">
     <form id="bestForm" class="row">
+      <input id="bMerchant" placeholder="Merchant, e.g. Wawa" maxlength="80" aria-label="Merchant (optional)">
       <input id="bCat" placeholder="Category, e.g. Food and drink: Groceries" list="plaidCats" size="40">
       <datalist id="plaidCats"></datalist>
       <label>$ <input id="bAmount" class="money" value="100" inputmode="decimal"></label>
       <button class="primary">Rank my cards</button>
     </form>
+    <div id="lookup" role="status" style="margin-top:.75rem"></div>
     <table id="bestTable" style="margin-top:.75rem; display:none">
       <thead><tr><th>Card</th><th>Math</th><th class="num">Return</th><th class="num">Value</th></tr></thead>
       <tbody id="best"></tbody>

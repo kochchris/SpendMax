@@ -195,6 +195,12 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE plaid_items DROP COLUMN access_token;
     """,
+    # 9: what a merchant codes as, for the card lookup (merchants.py). A
+    # lookup_only rule never files transactions.
+    """
+    ALTER TABLE merchant_rules ADD COLUMN reward_category TEXT;
+    ALTER TABLE merchant_rules ADD COLUMN lookup_only INTEGER NOT NULL DEFAULT 0 CHECK (lookup_only IN (0, 1));
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

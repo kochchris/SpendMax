@@ -15,6 +15,7 @@ async function run(action) {
 }
 
 function target(r) {
+  if (r.lookup_only) return `Card lookup only: ${plaidLabel(r.reward_category)}`;
   return r.action === "review" ? "Needs review" : r.action === "payment" ? "Card payment" : r.category_name;
 }
 
@@ -36,10 +37,12 @@ async function load() {
   if (chosen) select.value = chosen;
   byId("rules").replaceChildren(...(rules.length ? rules.map((r) => el("tr", {}, [
     el("td", { textContent: r.match_on === "bank" ? `Bank's category: ${plaidLabel(r.pattern)}` : r.pattern }),
-    el("td", { className: "muted", textContent: when(r) }), el("td", { textContent: target(r) }),
-    el("td", {}, [el("span", { className: "tag", textContent: r.active ? "active" : "draft" })]),
+    el("td", { className: "muted", textContent: r.lookup_only ? "" : when(r) }),
+    el("td", {}, [el("div", { textContent: target(r) }),
+      ...(r.reward_category && !r.lookup_only ? [el("div", { className: "sub", textContent: `Card lookup: ${plaidLabel(r.reward_category)}` })] : [])]),
+    el("td", {}, [el("span", { className: "tag", textContent: r.lookup_only ? "lookup" : r.active ? "active" : "draft" })]),
     el("td", { className: "num" }, [el("button", { textContent: "Delete", onclick: () => run(async () => {
-      if (r.active && !confirm(`Delete the rule for ${r.pattern}? Its transactions are re-filed right away.`)) return;
+      if (r.active && !confirm(`Delete the rule for ${r.pattern}? ${r.lookup_only ? "The card lookup will ask again." : "Its transactions are re-filed right away."}`)) return;
       await api(`/api/merchant-rules/${r.id}`, { method: "DELETE" });
       clearPreview(); await load();
     }) })]),
