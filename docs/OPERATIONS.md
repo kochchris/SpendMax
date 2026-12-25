@@ -28,6 +28,10 @@ web UI on `127.0.0.1`.
   apply. Anything unclear is left for you to review. Transfers in (Venmo,
   Apple Cash, another bank) never count as income until you categorize them
   or add a rule for that name.
+- **Merchant lookup:** type a store under "Which card should I use?" and
+  SpendMax fills in the category it codes as, then ranks your cards. For a new
+  store, pick the category and save it. Lookup-only rules never file
+  transactions, and the monthly report still uses Plaid's own category.
 - **Card payments:** payments to a card are filed under that card, so they
   never count as spending twice.
 - **Cards and Rewards:** describe each card's earning rules (bonus
@@ -69,6 +73,7 @@ Command-line helpers:
 ```sh
 python -m spendmax.sandbox_link  # link Plaid's test bank without a browser (sandbox only)
 python -m spendmax.seed_cards F  # rehearse adding cards from a JSON file (--apply to do it)
+python -m spendmax.seed_merchants  # preview common stores for the card lookup (--apply to add)
 python -m spendmax.sync          # pull new transactions and balances for every linked bank
 python -m spendmax.db            # create or upgrade the database, print its schema version
 ```
@@ -178,6 +183,8 @@ spendmax/
   sync.py           /transactions/sync into SQLite
   categories.py     categories, Plaid-category rules, categorization
   rules.py          merchant rules: decide, preview, apply
+  merchants.py      what a store codes as, for the card lookup
+  seed_merchants.py add common stores to it
   spending.py       monthly income and spending
   cash.py           cash, buffer and delivery income, with their targets
   bills.py          monthly bills and what's due soon

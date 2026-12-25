@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from spendmax import card_balances, rewards
+from spendmax import card_balances, merchants, rewards
 from spendmax.routes_spending import parse_money
 from spendmax.web import get_conn, get_gateway
 
@@ -120,6 +120,22 @@ def post_reward_rule(card_id: int, body: RewardRuleIn, conn=Depends(get_conn)) -
 @router.delete("/reward-rules/{rule_id}")
 def remove_reward_rule(rule_id: int, conn=Depends(get_conn)) -> dict:
     rewards.delete_rule(conn, rule_id)
+    return {"ok": True}
+
+
+class MerchantCategoryIn(BaseModel):
+    merchant: str = Field(max_length=80)
+    category: str = Field(max_length=80)
+
+
+@router.get("/merchant-category")
+def get_merchant_category(merchant: str = "", conn=Depends(get_conn)) -> dict:
+    return {"match": merchants.lookup(conn, merchant[:80])}
+
+
+@router.put("/merchant-category")
+def put_merchant_category(body: MerchantCategoryIn, conn=Depends(get_conn)) -> dict:
+    merchants.save(conn, body.merchant, body.category)
     return {"ok": True}
 
 
