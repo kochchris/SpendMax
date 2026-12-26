@@ -136,16 +136,25 @@ function dueSplit(d) {
     ...(d.balances_cents ? [el("div", { className: "sub", textContent: "Paying these avoids interest. Each card still has its own minimum due, which isn't in the first line." })] : [])]);
 }
 
+// Where an automatic amount came from, or why the typed one is used instead.
+function amountSource(b) {
+  if (!b.auto) return [];
+  const why = { not_linked: "the card isn't linked to a bank", missing: "no balance from the bank yet",
+    stale: b.auto.as_of && `the bank balance is old (${shortDate(b.auto.as_of)})`, nothing_owed: "the bank shows nothing owed" }[b.auto.problem];
+  return [el("div", { className: why ? "sub amber" : "sub",
+    textContent: why ? `Using the amount you typed: ${why}` : `Current balance ${money(b.amount_cents)} · as of ${shortDate(b.auto.as_of)}` })];
+}
+
 function dueCard(o) {
   const { bills, total_cents, days } = o.due;
   const table = el("table", { className: "compact" }, [el("tbody", {}, bills.map((b) => el("tr", {}, [
     el("td", { className: "nowrap muted", textContent: b.due === o.today ? "Today" : shortDate(b.due) }),
-    el("td", {}, [el("div", {}, [b.name, " ", el("span", { className: "tag", textContent: PAYMENT_TYPES[b.payment_type] })]), ...(b.card_name ? [el("div", { className: "sub", textContent: `Card: ${b.card_name}` })] : [])]),
+    el("td", {}, [el("div", {}, [b.name, " ", el("span", { className: "tag", textContent: PAYMENT_TYPES[b.payment_type] })]), ...(b.card_name ? [el("div", { className: "sub", textContent: `Card: ${b.card_name}` })] : []), ...amountSource(b)]),
     el("td", { className: "num", textContent: money(b.amount_cents) })])))]);
   return card(`Due in the next ${days} days`, [
     ...(bills.length ? [table, dueSplit(o.due)] : [empty(o.bills.length ? `Nothing due in the next ${days} days.` : "No bills listed yet. Add your bills and card minimums below.")]),
     editor("bills", `Edit bills (${o.bills.length})`, [
-      el("p", { className: "muted", textContent: "Monthly bills and card payments. Day 31 means the last day of the month. This list can't tell what you've already paid." }),
+      el("p", { className: "muted", textContent: "Monthly bills and card payments. Day 31 means the last day of the month. This list can't tell what you've already paid. A statement balance on a linked card can use the card's current balance, which includes purchases since the statement; the amount you type is the fallback." }),
       ...o.bills.map(billForm), billForm(null)]),
   ], bills.length ? [el("strong", { textContent: money(total_cents) })] : []);
 }
@@ -154,7 +163,7 @@ function dueCard(o) {
 function billForm(bill) {
   const field = (label, props) => { const i = el("input", props); i.setAttribute("aria-label", label); return i; };
   const name = field("Bill name", { value: bill?.name || "", placeholder: "e.g. Phone", required: true, maxLength: 60, style: "width:9rem" });
-  const amount = field("Amount in dollars", { value: bill ? moneyInput(bill.amount_cents) : "", placeholder: "0.00", required: true, className: "money", style: "width:5.5rem", inputMode: "decimal" });
+  const amount = field("Amount in dollars", { value: bill ? moneyInput(bill.manual_cents) : "", placeholder: "0.00", required: true, className: "money", style: "width:5.5rem", inputMode: "decimal" });
   const day = field("Day of the month it's due", { type: "number", min: 1, max: 31, value: bill?.due_day ?? "", placeholder: "Day", required: true, style: "width:4.5rem" });
   const cardSelect = el("select", { style: "width:9rem" }, [el("option", { value: "", textContent: "Not a card" }),
     ...cards.map((c) => el("option", { value: String(c.id), textContent: c.name }))]);
@@ -163,14 +172,25 @@ function billForm(bill) {
   const type = el("select", {}, Object.entries(PAYMENT_TYPES).map(([value, textContent]) => el("option", { value, textContent })));
   type.setAttribute("aria-label", "Payment type");
   type.value = bill?.payment_type || "fixed";
-  const form = el("form", { className: "row", style: "margin-bottom:.5rem" }, [name, amount, day, type, cardSelect,
+  const source = el("select", {}, [el("option", { value: "manual", textContent: "Use my amount" }), el("option", { value: "current", textContent: "Use current balance" })]);
+  source.setAttribute("aria-label", "Where the amount comes from");
+  source.value = bill?.amount_source || "manual";
+  // Only a statement balance on a linked card can follow the card's balance.
+  const showSource = () => {
+    const can = type.value === "statement" && cards.some((c) => String(c.id) === cardSelect.value && c.account_id !== null);
+    source.hidden = !can;
+    if (!can) source.value = "manual";
+  };
+  type.onchange = cardSelect.onchange = showSource;
+  showSource();
+  const form = el("form", { className: "row", style: "margin-bottom:.5rem" }, [name, amount, day, type, cardSelect, source,
     el("button", { textContent: bill ? "Save" : "Add", className: bill ? "" : "primary" })]);
   if (bill) form.append(el("button", { type: "button", className: "danger", textContent: "Remove",
     onclick: () => { if (confirm(`Remove ${bill.name}?`)) save(`/api/bills/${bill.id}`, "DELETE"); } }));
   form.onsubmit = (e) => {
     e.preventDefault();
     save(bill ? `/api/bills/${bill.id}` : "/api/bills", bill ? "PUT" : "POST",
-      { name: name.value, amount: amount.value, due_day: Number(day.value), card_id: cardSelect.value ? Number(cardSelect.value) : null, payment_type: type.value });
+      { name: name.value, amount: amount.value, due_day: Number(day.value), card_id: cardSelect.value ? Number(cardSelect.value) : null, payment_type: type.value, amount_source: source.value });
   };
   return form;
 }

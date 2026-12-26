@@ -14,7 +14,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from spendmax import cash, db, tokens
+from spendmax import card_balances, cash, db, tokens
 from spendmax.categories import apply_rules, ensure_payment_buckets
 from spendmax.db import transaction
 from spendmax.link import upsert_accounts
@@ -158,6 +158,13 @@ def sync_all(conn: sqlite3.Connection, gateway: Gateway) -> list[SyncResult]:
     return results
 
 
+def refresh_balances(conn: sqlite3.Connection, gateway) -> list[dict]:
+    """Save bank and card balances after a sync; returns the banks that failed,
+    once each. Uses Plaid's free cached data."""
+    errors = cash.refresh(conn, gateway) + card_balances.refresh(conn, gateway)["errors"]
+    return [e for n, e in enumerate(errors) if e not in errors[:n]]
+
+
 def main() -> None:
     from spendmax.config import load_config
     from spendmax.plaid_gateway import PlaidGateway
@@ -167,7 +174,7 @@ def main() -> None:
     conn = db.open_for(cfg.plaid_env)
     try:
         results = sync_all(conn, gateway)
-        balance_errors = cash.refresh(conn, gateway)
+        balance_errors = refresh_balances(conn, gateway)
     finally:
         conn.close()
     if not results:
