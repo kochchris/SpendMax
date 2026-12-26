@@ -201,6 +201,12 @@ MIGRATIONS: list[str] = [
     ALTER TABLE merchant_rules ADD COLUMN reward_category TEXT;
     ALTER TABLE merchant_rules ADD COLUMN lookup_only INTEGER NOT NULL DEFAULT 0 CHECK (lookup_only IN (0, 1));
     """,
+    # 10: where a bill's amount comes from: typed by hand, or the linked card's
+    # current balance (statement bills only). amount_cents stays the typed amount.
+    """
+    ALTER TABLE bills ADD COLUMN amount_source TEXT NOT NULL DEFAULT 'manual'
+        CHECK (amount_source = 'manual' OR (amount_source = 'current' AND payment_type = 'statement'));
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

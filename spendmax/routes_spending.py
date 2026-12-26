@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from spendmax import cash, categories, spending, sync
+from spendmax import categories, spending, sync
 from spendmax.errors import UserError
 from spendmax.money import to_cents
 from spendmax.web import get_conn, get_gateway
@@ -117,4 +117,4 @@ def put_txn_category(transaction_id: int, body: TxnCategoryIn, conn=Depends(get_
 @router.post("/sync")
 def post_sync(conn=Depends(get_conn), gateway=Depends(get_gateway)) -> dict:
     results = [asdict(r) for r in sync.sync_all(conn, gateway)]
-    return {"results": results, "balance_errors": cash.refresh(conn, gateway)}
+    return {"results": results, "balance_errors": sync.refresh_balances(conn, gateway)}

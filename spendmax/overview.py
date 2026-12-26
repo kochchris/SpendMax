@@ -20,7 +20,7 @@ def safe_to_spend(cash_cents: int | None, must_pay_cents: int) -> int | None:
 def overview(conn: sqlite3.Connection, month: str, today: dt.date | None = None) -> dict:
     spending.validate_month(month)
     today = today or dt.date.today()
-    all_bills = bills.list_bills(conn)
+    all_bills = bills.list_bills(conn, today)
     due = bills.due_soon(all_bills, today)
     now, owed = cash.summary(conn, today), bills.totals(due)
     return now | {

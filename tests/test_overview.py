@@ -200,10 +200,11 @@ class OverviewApiTests(unittest.TestCase):
                 self.assertEqual(c.put("/api/overview-choices", json=body).status_code, 200)
                 self.assertEqual(c.put("/api/targets/delivery_target_cents", json={"amount": "$1,250"}).status_code, 200)
                 self.assertEqual(c.put("/api/targets/delivery_target_cents", json={"amount": ""}).status_code, 400)
-                bill = c.post("/api/bills", json={"name": "Phone", "amount": "80", "due_day": 1, "payment_type": "fixed"}).json()["id"]
-                self.assertEqual(c.put(f"/api/bills/{bill}", json={"name": "Phone", "amount": "81", "due_day": 1, "payment_type": "minimum"}).status_code, 200)
-                # Leaving the type out is refused, so an edit can never reset it by accident.
+                bill = c.post("/api/bills", json={"name": "Phone", "amount": "80", "due_day": 1, "payment_type": "fixed", "amount_source": "manual"}).json()["id"]
+                self.assertEqual(c.put(f"/api/bills/{bill}", json={"name": "Phone", "amount": "81", "due_day": 1, "payment_type": "minimum", "amount_source": "manual"}).status_code, 200)
+                # Leaving the type or source out is refused, so an edit can never reset it by accident.
                 self.assertEqual(c.put(f"/api/bills/{bill}", json={"name": "Phone", "amount": "81", "due_day": 1}).status_code, 422)
+                self.assertEqual(c.put(f"/api/bills/{bill}", json={"name": "Phone", "amount": "81", "due_day": 1, "payment_type": "fixed"}).status_code, 422)
                 o = c.get("/api/overview/2026-12").json()
                 self.assertEqual((o["cash"]["cents"], o["buffer"]["cents"], o["delivery"]["target_cents"], o["bills"][0]["payment_type"]),
                                  (45000, 45000, 125000, "minimum"))

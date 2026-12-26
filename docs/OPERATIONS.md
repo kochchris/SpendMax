@@ -19,7 +19,10 @@ web UI on `127.0.0.1`.
 - **Bills:** a list you keep by hand on the Overview. It doesn't know what
   you've already paid. Each bill is a minimum, a statement or adjusted
   balance, or fixed, so what you must pay is totaled apart from balances you
-  pay to avoid interest.
+  pay to avoid interest. A statement balance on a linked card can use the
+  card's current balance, updated by each sync. That includes purchases since
+  the statement closed. If the balance is missing, over 7 days old or not above
+  zero, the amount you typed is used and the bill says why.
 - **Categories:** your own categories, plus rules that map Plaid's
   categories to them. Pin any transaction by hand, and rules never override it.
   Archiving a category stops its rules: those transactions become

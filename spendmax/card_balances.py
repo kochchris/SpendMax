@@ -1,16 +1,19 @@
 """Card balances, and whether a card is really costing you interest.
 
 Balances and limits come from Plaid's cached account data (free, usually a day
-or two old). This is separate from transaction sync, which never touches cards.
+or two old). Refreshed after every sync, and from the Cards page.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import sqlite3
 
 from spendmax import tokens
 from spendmax.plaid_gateway import PlaidError
+
+log = logging.getLogger("spendmax.card_balances")
 
 INTEREST_DAYS = 45  # a monthly statement plus some slack
 
@@ -25,8 +28,12 @@ def refresh(conn: sqlite3.Connection, gateway, today: str | None = None) -> dict
     for item in items:
         try:
             balances = gateway.get_card_balances(tokens.get(conn, item["plaid_item_id"]))
-        except PlaidError as err:
-            errors.append({"institution_name": item["institution_name"], "error": err.code})
+        except Exception as err:
+            # Whatever one bank sends, the others and the sync carry on. Keep only
+            # the code or type: the message could quote bank data.
+            code = err.code if isinstance(err, PlaidError) else type(err).__name__
+            log.warning("card balances failed for item %s: %s", item["id"], code)
+            errors.append({"institution_name": item["institution_name"], "error": code})
             continue
         for plaid_id, (balance, limit) in balances.items():
             if balance is None and limit is None:
