@@ -66,6 +66,13 @@ def lookup(conn, name: str) -> dict | None:
     return None
 
 
+def suggestions(conn) -> list[str]:
+    """Merchants with a saved card category, to autocomplete the lookup."""
+    from spendmax.seed_merchants import display_name
+
+    return sorted({display_name(r["pattern"]) for r in _rules(conn) if r["reward_category"]}, key=str.lower)
+
+
 def check_category(code: str) -> str:
     code = (code or "").strip().upper()
     if not re.fullmatch(r"[A-Z0-9_]{1,80}", code) or not any(

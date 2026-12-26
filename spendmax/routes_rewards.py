@@ -139,6 +139,11 @@ def put_merchant_category(body: MerchantCategoryIn, conn=Depends(get_conn)) -> d
     return {"ok": True}
 
 
+@router.get("/lookup-options")
+def get_lookup_options(conn=Depends(get_conn)) -> dict:
+    return {"categories": rewards.category_options(conn), "merchants": merchants.suggestions(conn)}
+
+
 @router.get("/best-card")
 def get_best_card(category: str | None = None, amount: str = "100", date: str | None = None,
                   conn=Depends(get_conn)) -> dict:

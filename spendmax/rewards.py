@@ -24,6 +24,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from spendmax.card_balances import interest_status, last_interest_dates
+from spendmax.categories import known_plaid_categories
 from spendmax.errors import NotFound, UserError
 
 DEFAULT_MULTIPLIER_X100 = 100
@@ -277,6 +278,19 @@ def list_cards(conn) -> list[dict]:
     for c in cards:
         c["accruing_interest"], c["interest_reason"] = interest_status(c, interest.get(c["account_id"]), today)
     return [c | {"rules": rules[c["id"]]} for c in cards]
+
+
+def category_options(conn, date: str | None = None) -> dict[str, list[str]]:
+    """Categories to pick from in the card lookup. bonus: the ones your cards'
+    rules name today. other: the rest that a purchase or saved merchant can have."""
+    date = date or dt.date.today().isoformat()
+    _, rules = load_cards(conn)
+    bonus = {r.match_category for r in rules if r.match_category and r.applies(r.match_category, date)}
+    merchant_codes = {r[0] for r in conn.execute(
+        "SELECT reward_category FROM merchant_rules WHERE active = 1 AND reward_category IS NOT NULL")}
+    other = {c for c in merchant_codes | {r.match_category for r in rules if r.match_category} | set(known_plaid_categories(conn))
+             if not c.startswith(NON_PURCHASE_PREFIXES)}
+    return {"bonus": sorted(bonus), "other": sorted(other - bonus)}
 
 
 def _check_account(conn, account_id: int | None) -> None:

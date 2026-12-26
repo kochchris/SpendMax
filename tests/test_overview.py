@@ -110,6 +110,21 @@ class DeliveryTests(OverviewCase):
                 cash.set_target(self.conn, key, cents)
 
 
+class ProgressTests(OverviewCase):
+    def test_percent_of_target(self):
+        for cents, target, percent in ((0, 50000, 0), (21000, 50000, 42), (49999, 50000, 99), (50000, 50000, 100),
+                                       (75000, 50000, 150), (-100, 50000, 0), (None, 50000, None)):
+            with self.subTest(cents=cents):
+                self.assertEqual(cash._progress(cents, target), {"target_cents": target, "percent": percent})
+
+    def test_overview_percentages_follow_the_target(self):
+        self.choose()
+        cash.refresh(self.conn, self.gw)
+        self.assertEqual((self.summary()["buffer"]["percent"], self.summary()["delivery"]["percent"]), (82, 0))
+        cash.set_target(self.conn, "buffer_target_cents", 82000)
+        self.assertEqual(self.summary()["buffer"]["percent"], 50)
+
+
 class BillTests(OverviewCase):
     def test_next_due_across_month_ends(self):
         for day, today, due in ((23, "2026-12-23", "2026-12-23"), (22, "2026-12-23", "2027-01-22"),
@@ -138,6 +153,23 @@ class BillTests(OverviewCase):
         self.assertEqual([b["payment_type"] for b in due["bills"]], ["minimum", "fixed", "statement", "adjusted"])
         with self.assertRaises(UserError):
             bills.save_bill(self.conn, "x", 1, 1, payment_type="whatever")
+
+    def test_safe_to_spend_is_cash_minus_must_pay(self):
+        self.choose()
+        cash.refresh(self.conn, self.gw, "2026-12-23")  # 530.00
+        safe = lambda: overview.overview(self.conn, "2026-12", WED)["safe_to_spend_cents"]
+        self.assertEqual(safe(), 53000)
+        bills.save_bill(self.conn, "Phone", 8000, 24)
+        bills.save_bill(self.conn, "Card minimum", 4000, 6, payment_type="minimum")   # day 14, counts
+        bills.save_bill(self.conn, "Next month", 99900, 7)                            # day 15, doesn't
+        bills.save_bill(self.conn, "Statement", 99900, 24, payment_type="statement")  # avoids interest, not must-pay
+        self.assertEqual(safe(), 41000)
+        bills.save_bill(self.conn, "Rent", 90000, 1)
+        self.assertEqual(safe(), -49000)
+
+    def test_safe_to_spend_is_unknown_without_a_balance(self):
+        bills.save_bill(self.conn, "Phone", 8000, 24)
+        self.assertIsNone(overview.overview(self.conn, "2026-12", WED)["safe_to_spend_cents"])
 
     def test_edit_validate_and_delete(self):
         bill = bills.save_bill(self.conn, "Phone", 8000, 23)

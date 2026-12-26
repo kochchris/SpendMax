@@ -10,8 +10,8 @@
   <link rel="apple-touch-icon" href="/static/icon-180.png">
   <link rel="icon" href="/static/icon-192.png">
   <title>SpendMax: Accounts</title>
-  <link rel="stylesheet" href="/static/app.css?v=2">
-  <script src="/static/app.js?v=2"></script>
+  <link rel="stylesheet" href="/static/app.css?v=3">
+  <script src="/static/app.js?v=3"></script>
   <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
 </head>
 <body>
@@ -19,6 +19,7 @@
   <div class="toolbar">
     <h1>Accounts</h1>
     <span class="grow"></span>
+    <span id="synced" class="sub" role="status"></span>
     <button id="sync">Sync now</button>
     <button id="link" class="primary mac-only">Link a bank account</button>
   </div>

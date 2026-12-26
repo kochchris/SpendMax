@@ -1,14 +1,5 @@
 const syncButton = document.getElementById("sync");
 
-function ago(iso) {
-  if (!iso) return "never synced";
-  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  if (mins < 1) return "synced just now";
-  if (mins < 60) return `synced ${mins} min ago`;
-  if (mins < 48 * 60) return `synced ${Math.round(mins / 60)} h ago`;
-  return `synced ${Math.round(mins / 1440)} days ago`;
-}
-
 // Linking a bank twice would count (and bill) its transactions twice. A second
 // login at the same bank is fine, so ask rather than refuse.
 async function okToLink(name) {
@@ -73,7 +64,7 @@ async function refreshItems() {
   for (const item of items) {
     const status = el("span", {
       className: item.last_sync_error ? "neg" : "muted",
-      textContent: item.last_sync_error ? `last sync failed: ${item.last_sync_error}` : ago(item.last_synced_at),
+      textContent: item.last_sync_error ? `last sync failed: ${item.last_sync_error}` : item.last_synced_at ? `synced ${ago(item.last_synced_at)}` : "never synced",
     });
     const actions = [];
     if (item.last_sync_error) actions.push(el("button", { className: "primary mac-only", textContent: "Reconnect", onclick: () => reconnect(item) }));
