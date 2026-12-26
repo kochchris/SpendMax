@@ -5,12 +5,14 @@ from plaid.core.api_error import ApiError
 
 from spendmax.config import Config
 from spendmax.plaid_gateway import PlaidError, PlaidGateway, SandboxOnlyError
+from tests.fakes import without_proxy
 
 SANDBOX = Config(plaid_client_id="fake-id", plaid_secret="fake-secret", plaid_env="sandbox")
 PRODUCTION = Config(plaid_client_id="fake-id", plaid_secret="fake-secret", plaid_env="production")
 
 
 class FromConfigTests(unittest.TestCase):
+    @without_proxy()
     def test_sandbox_targets_sandbox_host(self):
         gw = PlaidGateway.from_config(SANDBOX)
         self.assertEqual(gw._client._client_wrapper.get_base_url(), "https://sandbox.plaid.com")

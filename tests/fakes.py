@@ -1,9 +1,19 @@
+import os
+from unittest import mock
+
 from spendmax.plaid_gateway import AccountInfo, PlaidError
 
 ACCOUNTS = [
     AccountInfo("acct-chk", "Plaid Checking", "Plaid Gold Standard 0% Interest Checking", "depository", "checking"),
     AccountInfo("acct-cc", "Plaid Credit Card", None, "credit", "credit card"),
 ]
+
+
+def without_proxy():
+    """Hide proxy settings while a real Plaid client is built. httpx refuses to
+    start with a SOCKS proxy it has no package for, and tests never connect."""
+    kept = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    return mock.patch.dict(os.environ, kept, clear=True)
 
 
 class FakeGateway:

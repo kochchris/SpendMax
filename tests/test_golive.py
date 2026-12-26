@@ -13,7 +13,7 @@ from spendmax import backup, db, link
 from spendmax.config import Config
 from spendmax.plaid_gateway import PlaidGateway
 from spendmax.web import create_app
-from tests.fakes import FakeGateway
+from tests.fakes import FakeGateway, without_proxy
 
 PRODUCTION = Config(plaid_client_id="fake-id", plaid_secret="fake-secret", plaid_env="production")
 
@@ -74,6 +74,7 @@ class EnvironmentLockTests(unittest.TestCase):
 
 
 class ProductionGatewayTests(unittest.TestCase):
+    @without_proxy()
     def test_production_targets_production_host(self):
         gw = PlaidGateway.from_config(PRODUCTION)
         self.assertEqual(gw._client._client_wrapper.get_base_url(), "https://production.plaid.com")
