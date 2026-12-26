@@ -154,14 +154,20 @@ class TokenFileTests(HomeCase):
 
 
 class PreCommitTests(HomeCase):
-    """Real commits in a throwaway repository that uses the real hook."""
+    """Real commits in a throwaway repository that uses the real hook. Skipped
+    where hooks can't run at all: git would ignore ours and let everything in."""
 
     def setUp(self):
         super().setUp()
+        if not shutil.which("git"):
+            self.skipTest("git isn't installed")
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
         for folder in (".githooks", "tools", "spendmax"):
             shutil.copytree(REPO / folder, self.repo / folder, ignore=shutil.ignore_patterns("__pycache__", "static"))
+        if not os.access(self.repo / ".githooks" / "pre-commit", os.X_OK):
+            self.skipTest("git can't run the pre-commit hook here: .githooks/pre-commit isn't executable"
+                          " (chmod +x it), or the temporary folder doesn't allow running programs")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "PYTHONDONTWRITEBYTECODE": "1",
             "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",

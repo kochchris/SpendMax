@@ -91,6 +91,13 @@ def _total(rows) -> dict:
             "accounts": [r["name"] for r in rows]}
 
 
+def _progress(cents: int | None, target_cents: int) -> dict:
+    """The target and how much of it is reached, in whole percent. Rounds down,
+    so 100 always means met; can pass 100."""
+    return {"target_cents": target_cents,
+            "percent": None if cents is None else max(cents, 0) * 100 // target_cents}
+
+
 def week_of(day: dt.date) -> tuple[dt.date, dt.date]:
     """The Monday and Sunday around `day`."""
     monday = day - dt.timedelta(days=day.weekday())
@@ -107,9 +114,10 @@ def summary(conn: sqlite3.Connection, today: dt.date) -> dict:
     earned = category and conn.execute(
         "SELECT COALESCE(-SUM(amount_cents), 0) FROM transactions WHERE category_id = ? AND date BETWEEN ? AND ?",
         (category["id"], monday.isoformat(), sunday.isoformat())).fetchone()[0]
+    buffer = _total(accounts("is_buffer"))
     return {
         "cash": _total(accounts("counts_as_cash")),
-        "buffer": _total(accounts("is_buffer")) | {"target_cents": targets["buffer_target_cents"]},
-        "delivery": {"cents": earned, "target_cents": targets["delivery_target_cents"],
+        "buffer": buffer | _progress(buffer["cents"], targets["buffer_target_cents"]),
+        "delivery": {"cents": earned, **_progress(earned, targets["delivery_target_cents"]),
                      "start": monday.isoformat(), "end": sunday.isoformat(), "days_left": (sunday - today).days + 1},
     }

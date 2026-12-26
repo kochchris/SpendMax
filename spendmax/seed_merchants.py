@@ -66,6 +66,14 @@ ALL = [(group, name, code) for group, parts in SEEDS.items() for code, names in 
 _NOTES = {(merchants.clean(name).replace(" ", ""), code): NOTES[name] for _, name, code in ALL if name in NOTES}
 
 
+_NAMES = {merchants.clean(name): name for _, name, _ in ALL}
+
+
+def display_name(pattern: str) -> str:
+    """CHICK FIL A -> Chick-fil-A. Merchants you added yourself get plain capitals."""
+    return _NAMES.get(pattern, pattern.title())
+
+
 def note_for(pattern: str, code: str | None) -> str | None:
     """The caveat for a seeded merchant, unless you've changed its category."""
     return _NOTES.get((pattern.replace(" ", ""), code))

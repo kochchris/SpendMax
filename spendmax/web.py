@@ -90,7 +90,8 @@ def exchange(body: ExchangeRequest, conn=Depends(get_conn), gateway=Depends(get_
 
 @link_router.get("/items")
 def items(conn=Depends(get_conn)) -> dict:
-    return {"items": [_item_json(i) for i in link.list_items(conn)]}
+    linked = link.list_items(conn)
+    return {"items": [_item_json(i) for i in linked], "sync": link.sync_status(linked)}
 
 
 @link_router.post("/items/{item_id}/link-token")

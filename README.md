@@ -10,15 +10,16 @@ decisions matter as much as the features.
 **Stack:** Python, FastAPI, SQLite, plain HTML/CSS/JavaScript, Plaid, Tailscale
 
 > This repository contains no real financial data. Screenshots use Plaid's
-> Sandbox test bank.
+> Sandbox test bank, with made-up balances, deposits, bills and cards.
 
-<!-- Replace this line with: ![Overview page, Sandbox data](docs/screenshots/overview.png) -->
-*Screenshot to come: Overview page (Sandbox data)*
+![Overview page on a Mac, Sandbox data](docs/screenshots/overview-desktop.png)
 
 ## What it does
 
 The Overview page shows:
 
+- **Safe to spend:** cash minus the bills I must pay in the next 14 days. This
+  is the answer to the question above, so it comes first.
 - **Cash:** the combined balance of the accounts I choose to count. For me,
   that's SoFi checking and savings.
 - **Buffer:** my savings balance against a $500 target.
@@ -28,8 +29,17 @@ The Overview page shows:
   from card balances I pay to avoid interest.
 - **Spending:** this month's total for each category.
 
-Both targets can be edited. Other pages handle transactions, categories,
+It also shows how long ago the banks last synced, and warns when that is over a
+day or a sync failed. Both targets can be edited. Other pages handle transactions, categories,
 merchant rules, and which credit card earns the most on a purchase.
+
+**Spending** compares categories with last month:
+
+![Spending page on a Mac, Sandbox data](docs/screenshots/spending-desktop.png)
+
+**Rewards** ranks my cards for a purchase, by merchant or category:
+
+![Rewards page on a Mac, Sandbox data](docs/screenshots/rewards-desktop.png)
 
 ### Why I built it, and why I changed it
 
@@ -72,8 +82,11 @@ flowchart LR
 - **Bank linking is Mac-only:** the phone can view everything, but can only
   change categories, bills and targets, or start a sync.
 
-<!-- Replace this line with: ![Phone layout, Sandbox data](docs/screenshots/phone.png) -->
-*Screenshot to come: phone layout (Sandbox data)*
+<p>
+  <img src="docs/screenshots/overview-phone.png" width="250" alt="Overview on a phone, Sandbox data">
+  <img src="docs/screenshots/spending-phone.png" width="250" alt="Spending on a phone, Sandbox data">
+  <img src="docs/screenshots/rewards-phone.png" width="250" alt="Rewards on a phone, Sandbox data">
+</p>
 
 ## Security decisions
 
@@ -150,9 +163,6 @@ To run the tests, which need no Plaid keys and use a fake Plaid client:
 ```sh
 python -m unittest
 ```
-
-<!-- Replace this line with: ![Transactions page, Sandbox data](docs/screenshots/transactions.png) -->
-*Screenshot to come: Transactions page (Sandbox data)*
 
 ## What I learned
 

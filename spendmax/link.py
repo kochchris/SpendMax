@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import sqlite3
 from dataclasses import dataclass
 from typing import Protocol
@@ -14,6 +15,7 @@ from spendmax.plaid_gateway import AccountInfo, PlaidError
 
 # Plaid says the Item is already gone: safe to forget it locally.
 GONE_CODES = ("ITEM_NOT_FOUND", "INVALID_ACCESS_TOKEN")
+STALE_AFTER = dt.timedelta(hours=24)
 
 
 class Gateway(Protocol):
@@ -85,6 +87,23 @@ def list_items(conn: sqlite3.Connection) -> list[LinkedItem]:
         if r["account_name"] is not None:
             item.account_names.append(r["account_name"])
     return list(items.values())
+
+
+def sync_status(items: list[LinkedItem], now: dt.datetime | None = None) -> dict | None:
+    """How fresh the data is, going by the bank that has waited longest.
+    None with no banks linked. state: failed, never, stale or ok."""
+    if not items:
+        return None
+    now = now or dt.datetime.now(dt.timezone.utc)
+    times = [i.last_synced_at for i in items]
+    oldest = None if None in times else min(times)
+    if any(i.last_sync_error for i in items):
+        state = "failed"
+    elif oldest is None:
+        state = "never"
+    else:
+        state = "stale" if now - dt.datetime.fromisoformat(oldest) > STALE_AFTER else "ok"
+    return {"last_synced_at": oldest, "state": state}
 
 
 def _plaid_item_id(conn: sqlite3.Connection, item_id: int) -> str:

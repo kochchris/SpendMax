@@ -1,15 +1,16 @@
 // Shared helpers for SpendMax pages. Build DOM with textContent only:
 // merchant and institution names come from outside and must never be HTML.
 
-// [path, label, icon as 20x20 stroke paths]
+// [path, label, icon as 20x20 stroke paths]; a plain string starts a group
 const NAV = [
   ["/", "Overview", "M3 9.5 10 3.5l7 6M5 8.5V16h10V8.5"],
   ["/spending", "Spending", "M10 3v7l5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z"],
   ["/transactions", "Transactions", "M4 6h12M4 10h12M4 14h8"],
-  ["/categories", "Categories", "M3.5 3.5h6l7 7-6 6-7-7ZM6.8 6.8h.01"],
-  ["/rules", "Rules", "M4 5h7M4 10h12M4 15h5M14 3v4M7 13v4"],
   ["/cards", "Cards", "M3 5.5h14v9H3ZM3 8.5h14M5.5 12h3"],
   ["/rewards", "Rewards", "m10 3 2.1 4.4 4.9.6-3.6 3.3.9 4.8-4.3-2.4-4.3 2.4.9-4.8L3 8l4.9-.6Z"],
+  "Setup",
+  ["/categories", "Categories", "M3.5 3.5h6l7 7-6 6-7-7ZM6.8 6.8h.01"],
+  ["/rules", "Rules", "M4 5h7M4 10h12M4 15h5M14 3v4M7 13v4"],
   ["/link", "Accounts", "M3 8 10 4l7 4ZM5 8v6M10 8v6M15 8v6M3 16h14"],
 ];
 
@@ -30,7 +31,9 @@ function icon(path) {
 
 function renderNav() {
   const nav = el("nav", {}, [el("span", { className: "brand", textContent: "SpendMax" })]);
-  for (const [href, label, path] of NAV) {
+  for (const entry of NAV) {
+    if (typeof entry === "string") { nav.append(el("span", { className: "heading", textContent: entry })); continue; }
+    const [href, label, path] = entry;
     const link = el("a", { href, className: TABS.includes(href) ? "tab" : "extra" }, [icon(path), label]);
     if (location.pathname === href) { link.classList.add("active"); link.setAttribute("aria-current", "page"); }
     nav.append(link);
@@ -197,6 +200,26 @@ function uncategorizedNotice(u, month) {
     el("a", { href: `/transactions?month=${month}&uncategorized=1`, textContent: "Categorize →" })]);
 }
 
+function ago(iso) {
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  if (mins < 48 * 60) return `${Math.round(mins / 60)}h ago`;
+  return `${Math.round(mins / 1440)} days ago`;
+}
+
+// "Last synced 2h ago", beside the Sync button on pages that have one.
+async function showSyncStatus() {
+  const box = document.getElementById("synced");
+  if (!box) return;
+  const { sync } = await api("/api/items");
+  if (!sync) { box.textContent = ""; return; }
+  const last = sync.last_synced_at ? `ast synced ${ago(sync.last_synced_at)}` : "";
+  const text = { failed: `Last sync failed${last && ` · l${last}`}`, never: "Not fully synced yet" }[sync.state] || `L${last}`;
+  box.textContent = text;
+  box.className = `sub ${{ failed: "neg", stale: "amber", never: "amber" }[sync.state] || ""}`;
+}
+
 async function syncNow(button) {
   button.disabled = true;
   const old = button.textContent;
@@ -214,10 +237,16 @@ async function syncNow(button) {
   } finally {
     button.disabled = false;
     button.textContent = old;
+    showSyncStatus().catch(() => {});
   }
 }
 
-document.addEventListener("DOMContentLoaded", renderNav);
+document.addEventListener("DOMContentLoaded", () => {
+  renderNav();
+  const update = () => showSyncStatus().catch(() => {});  // the page's own loading reports errors
+  update();
+  setInterval(() => { if (!document.hidden) update(); }, 5 * 60000);  // so an open page doesn't keep saying "just now"
+});
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 // The Home Screen app stays open in the background, so refresh it after a while away.

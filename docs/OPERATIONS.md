@@ -7,8 +7,9 @@ web UI on `127.0.0.1`.
 
 ## Features
 
-- **Overview:** cash on hand, your buffer and this week's delivery income
-  against targets you can edit, bills and card minimums due in the next 14
+- **Overview:** what's safe to spend (cash minus the bills you must pay in the
+  next 14 days), cash on hand, your buffer and this week's delivery income
+  against targets you can edit under Settings, bills and card minimums due in the next 14
   days, and spending by category. You choose which accounts and which income
   category count. Light or dark follows your Mac.
 - **Accounts:** link banks and cards with Plaid Link, sync transactions

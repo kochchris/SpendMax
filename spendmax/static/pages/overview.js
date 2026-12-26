@@ -42,15 +42,31 @@ function editor(key, title, children) {
 function render(o) {
   content.replaceChildren(
     ...(o.uncategorized.count ? [uncategorizedNotice(o.uncategorized, month)] : []),
+    heroCard(o),
     el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery)]),
     el("div", { className: "grid" }, [
-      el("div", {}, [dueCard(o), el("div", { className: "mac-only" }, [card("Settings", [choicesEditor(o.choices)])])]),
+      el("div", {}, [dueCard(o), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices)])])]),
       el("div", {}, [card("Spending by category",
         [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month."),
           el("p", { style: "margin-bottom:0" }, [el("a", { href: `/spending?month=${month}`, textContent: "Compare with last month →" })])],
         [monthSwitcher(month, (m) => { month = m; load(); })])]),
     ]),
   );
+}
+
+// --- am I okay for the next two weeks? ---
+
+function heroCard(o) {
+  const cents = o.safe_to_spend_cents;
+  const { days, must_pay_cents, balances_cents } = o.due;
+  let why = `${money(o.cash.cents ?? 0)} cash − ${money(must_pay_cents)} in must-pay bills`;
+  if (cents === null) why = o.cash.accounts.length ? "Sync to get your cash balance" : "Choose which accounts count as cash under Settings";
+  else if (!o.bills.length) why = "This is all your cash: no bills are listed yet";
+  return el("section", { className: "card hero" }, [
+    el("div", { className: "label", textContent: `Safe to spend for the next ${days} days` }),
+    el("div", { className: `value ${cents > 0 ? "pos" : cents < 0 ? "neg" : ""}`, textContent: cents === null ? "—" : money(cents) }),
+    el("div", { className: "muted", textContent: why }),
+    ...(cents !== null && balances_cents ? [el("div", { className: "sub", textContent: `Not subtracted: ${money(balances_cents)} in card balances` })] : [])]);
 }
 
 // --- cash, buffer, delivery ---
@@ -72,17 +88,25 @@ function balanceNote(b) {
 
 function targetInput(key, label, cents) {
   const input = el("input", { className: "money", style: "width:5.5rem", inputMode: "decimal", value: moneyInput(cents) });
-  input.setAttribute("aria-label", label);
+  input.setAttribute("aria-label", `${label} in dollars`);
   input.onchange = () => save(`/api/targets/${key}`, "PUT", { amount: input.value });
-  return el("label", { className: "row note", style: "gap:.2rem" }, ["Target $", input]);
+  return el("label", { className: "row", style: "margin-bottom:.5rem" }, [el("span", { className: "grow", textContent: label }), "$", input]);
 }
 
-// "$120.00 to go" or "Target met".
-function progress(cents, target, label) {
+function targetsEditor(o) {
+  return el("div", {}, [
+    targetInput("buffer_target_cents", "Buffer target", o.buffer.target_cents),
+    targetInput("delivery_target_cents", "Weekly delivery target", o.delivery.target_cents)]);
+}
+
+// A bar with its percentage, then "$120.00 to go of $500.00" or "Target met".
+function progress({ cents, target_cents: target, percent }, label) {
   if (cents === null) return [];
   const short = target - cents;
-  const text = short > 0 ? `${money(short)} to go` : short < 0 ? `Target met, ${money(-short)} over` : "Target met";
-  return [el("div", { style: "margin:.4rem 0" }, [meter(cents / target, { label: `${label}: ${money(cents)} of ${money(target)}` })]), note(text)];
+  const text = short > 0 ? `${money(short)} to go of ${money(target)}` : short < 0 ? `Target met, ${money(-short)} over` : "Target met";
+  const bar = meter(percent / 100, { label: `${label}: ${money(cents)} of ${money(target)}` });
+  bar.classList.add("tall");
+  return [el("div", { className: "progress" }, [bar, el("strong", { textContent: `${percent}%` })]), note(text)];
 }
 
 function cashTile(c) {
@@ -90,14 +114,12 @@ function cashTile(c) {
 }
 
 function bufferTile(b) {
-  return tile("Buffer", b.cents, [...progress(b.cents, b.target_cents, "Buffer"),
-    targetInput("buffer_target_cents", "Buffer target in dollars", b.target_cents), note(balanceNote(b))]);
+  return tile("Buffer", b.cents, [...progress(b, "Buffer"), note(balanceNote(b))]);
 }
 
 function deliveryTile(d) {
   const days = d.days_left === 1 ? "last day" : `${d.days_left} days left`;
-  return tile("Delivery income this week", d.cents, [...progress(d.cents, d.target_cents, "Delivery income"),
-    targetInput("delivery_target_cents", "Weekly delivery target in dollars", d.target_cents),
+  return tile("Delivery income this week", d.cents, [...progress(d, "Delivery income"),
     note(d.cents === null ? "Choose the delivery category under Settings" : `${shortDate(d.start)} – ${shortDate(d.end)} · ${days}, counting today`)]);
 }
 

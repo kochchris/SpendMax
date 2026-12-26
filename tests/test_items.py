@@ -1,3 +1,4 @@
+import datetime as dt
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +37,27 @@ class ItemLifecycleTests(unittest.TestCase):
         [item] = link.list_items(self.conn)
         self.assertEqual(item.last_sync_error, "ITEM_LOGIN_REQUIRED")
         self.assertEqual(item.last_synced_at, first_sync)  # last *successful* sync kept
+
+    def test_sync_updates_the_last_synced_time(self):
+        self.assertEqual(link.sync_status(link.list_items(self.conn)), {"last_synced_at": None, "state": "never"})
+        self.conn.execute("UPDATE plaid_items SET last_synced_at = '2026-12-01T00:00:00Z'")
+        self.assertEqual(link.sync_status(link.list_items(self.conn))["state"], "stale")
+        before = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+        sync.sync_all(self.conn, self.gw)
+        status = link.sync_status(link.list_items(self.conn))
+        self.assertGreaterEqual(dt.datetime.fromisoformat(status["last_synced_at"]), before)
+        self.assertEqual(status["state"], "ok")
+
+    def test_sync_status_goes_by_the_worst_bank(self):
+        now = dt.datetime(2026, 12, 25, 12, tzinfo=dt.timezone.utc)
+        item = lambda at, error=None: link.LinkedItem(1, "Bank", [], at, error)
+        fresh, edge, old = "2026-12-25T11:00:00Z", "2026-12-24T12:00:00Z", "2026-12-24T11:59:59Z"
+        for items, state, at in (([item(fresh)], "ok", fresh), ([item(fresh), item(edge)], "ok", edge),
+                                 ([item(fresh), item(old)], "stale", old), ([item(fresh), item(None)], "never", None),
+                                 ([item(old), item(fresh, "ITEM_LOGIN_REQUIRED")], "failed", old)):
+            with self.subTest(state=state, at=at):
+                self.assertEqual(link.sync_status(items, now), {"last_synced_at": at, "state": state})
+        self.assertIsNone(link.sync_status([], now))
 
     def test_update_mode_token_uses_items_access_token(self):
         self.assertEqual(link.update_mode_token(self.conn, self.gw, self.item.id), "link-sandbox-update-fake")

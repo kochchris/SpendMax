@@ -26,6 +26,39 @@ class MerchantCase(RulesCase):
         return [tuple(r) for r in self.conn.execute("SELECT id, category_id, category_manual FROM transactions ORDER BY id")]
 
 
+class LookupOptionTests(MerchantCase):
+    def test_every_suggested_merchant_resolves(self):
+        self.assertEqual(merchants.suggestions(self.conn), [])
+        seed_merchants.seed(self.conn)
+        merchants.save(self.conn, "Joe's Diner", "FOOD_AND_DRINK_RESTAURANT")
+        names = merchants.suggestions(self.conn)
+        self.assertEqual(len(names), len(seed_merchants.ALL) + 1)
+        self.assertLessEqual({"Chick-fil-A", "McDonald's", "Joes Diner"}, set(names))
+        for name in names:
+            self.assertIsNotNone(self.code(name), name)
+
+    def test_categories_put_your_cards_rates_first(self):
+        card = rewards.create_card(self.conn, "Card")
+        rewards.add_rule(self.conn, card, "FOOD_AND_DRINK", 300)
+        rewards.add_rule(self.conn, card, "TRAVEL", 500, start_date="2026-01-01", end_date="2026-03-31")
+        rewards.add_rule(self.conn, card, None, 100)
+        merchants.save(self.conn, "Wawa", GAS)
+        options = rewards.category_options(self.conn, "2026-12-10")
+        self.assertEqual(options["bonus"], ["FOOD_AND_DRINK"])  # the travel rate has ended
+        self.assertLessEqual({GAS, "TRAVEL"}, set(options["other"]))
+        self.assertFalse(set(options["bonus"]) & set(options["other"]))
+        self.assertFalse([c for c in options["other"] if c.startswith(rewards.NON_PURCHASE_PREFIXES)])
+
+    def test_endpoint(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                TestClient(create_app(FakeGateway(), Path(tmp) / "m.db"), base_url="http://127.0.0.1") as c:
+            card = c.post("/api/cards", json={"name": "Card"}).json()["id"]
+            c.post(f"/api/cards/{card}/rules", json={"match_category": GAS, "multiplier": "4"})
+            c.put("/api/merchant-category", json={"merchant": "Wawa", "category": GAS})
+            options = c.get("/api/lookup-options").json()
+            self.assertEqual((options["categories"]["bonus"], options["merchants"]), ([GAS], ["Wawa"]))
+
+
 class LookupTests(MerchantCase):
     def test_wawa_resolves_to_gas_and_ranks_by_gas_rates(self):
         seed_merchants.seed(self.conn)

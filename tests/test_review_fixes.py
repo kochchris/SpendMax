@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from spendmax import categories, config, db, link, rewards, spending, sync, web
 from spendmax.errors import UserError
 from spendmax.plaid_gateway import PlaidError, PlaidGateway
-from tests.fakes import FakeGateway
+from tests.fakes import FakeGateway, without_proxy
 
 
 class ConnectionTests(unittest.TestCase):
@@ -168,6 +168,7 @@ class LauncherTests(unittest.TestCase):
             finally:
                 self.timer, self.run_server = timer, run
 
+    @without_proxy()
     def test_browser_flag_and_port(self):
         self.run_main("--port=8123")
         self.assertEqual(self.timer.call_args.kwargs["args"], ["http://127.0.0.1:8123/"])

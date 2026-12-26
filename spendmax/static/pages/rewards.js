@@ -5,10 +5,16 @@ let month = currentMonthParam();
 const catBox = document.getElementById("bCat");
 const merchantBox = document.getElementById("bMerchant");
 let lookup = { name: "", match: null, ready: Promise.resolve() };
-let filled = null;  // the category we typed for you, so a new merchant can replace it
+let filled = null;  // the category we picked for you, so a new merchant can replace it
 
 // "Transportation: Gas" -> "Gas"
 const shortLabel = (code) => plaidLabel(code).split(": ").pop();
+
+// Picks a category, adding it first if the list doesn't have it.
+function setCategory(code) {
+  if (code && ![...catBox.options].some((o) => o.value === code)) catBox.append(el("option", { value: code, textContent: plaidLabel(code) }));
+  catBox.value = code;
+}
 
 // Looks the merchant up once per name, and fills in the category if it's known.
 function resolveMerchant() {
@@ -24,7 +30,7 @@ function resolveMerchant() {
       if (mine === lookup) lookup = { name: null, match: null, ready: Promise.resolve() };  // so trying again asks again
       throw err;
     }
-    if (mine.match) catBox.value = filled = plaidLabel(mine.match.reward_category);
+    if (mine.match) setCategory(filled = mine.match.reward_category);
     else if (filled !== null && catBox.value === filled) { catBox.value = ""; filled = null; }  // it was the last merchant's
     showLookup();
   })();
@@ -33,7 +39,7 @@ function resolveMerchant() {
 
 function showLookup() {
   const { name, match } = lookup;
-  const code = plaidCode(catBox.value);
+  const code = catBox.value;
   const box = document.getElementById("lookup");
   box.replaceChildren();
   if (!name) return;
@@ -59,12 +65,12 @@ async function rankCards(e) {
   e?.preventDefault();
   try { await resolveMerchant(); } catch (err) { toast(err.message, true); return; }
   showLookup();
-  if (lookup.name && !catBox.value.trim()) {
+  if (lookup.name && !catBox.value) {
     document.getElementById("bestTable").style.display = "none";
     catBox.focus();
     return;
   }
-  const cat = plaidCode(document.getElementById("bCat").value);
+  const cat = catBox.value;
   const amount = document.getElementById("bAmount").value || "100";
   try {
     const { ranking } = await api(`/api/best-card?category=${encodeURIComponent(cat)}&amount=${encodeURIComponent(amount)}`);
@@ -131,9 +137,16 @@ async function loadReport() {
   } catch (e) { toast(e.message, true); }
 }
 
-async function loadCategories() {
-  const { plaid_categories } = await api("/api/rules");
-  document.getElementById("plaidCats").replaceChildren(...plaidOptions(plaid_categories));
+// Categories come from a list, so a typo can't quietly rank the wrong cards.
+async function loadOptions() {
+  const { categories, merchants } = await api("/api/lookup-options");
+  const picked = catBox.value;  // you may have looked a merchant up already
+  const group = (label, codes) => (codes.length ? [el("optgroup", { label },
+    codes.map((c) => el("option", { value: c, textContent: plaidLabel(c) })))] : []);
+  catBox.replaceChildren(el("option", { value: "", textContent: "Pick a category" }),
+    ...group("Your cards' reward categories", categories.bonus), ...group("Everything else", categories.other));
+  setCategory(picked);
+  document.getElementById("merchants").replaceChildren(...merchants.map((m) => el("option", { value: m })));
 }
 
 document.getElementById("bestForm").addEventListener("submit", rankCards);
@@ -142,4 +155,4 @@ merchantBox.addEventListener("change", () => {
   resolveMerchant().catch(() => {});  // ranking reports the error
 });
 catBox.addEventListener("change", showLookup);
-document.addEventListener("DOMContentLoaded", () => { loadReport(); loadCategories().catch(() => {}); });
+document.addEventListener("DOMContentLoaded", () => { loadReport(); loadOptions().catch((e) => toast(e.message, true)); });
