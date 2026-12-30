@@ -71,11 +71,13 @@ class BalanceTests(OverviewCase):
             with self.subTest(args=args), self.assertRaises(UserError):
                 cash.choose(self.conn, *args)
 
-    def test_gateway_reads_bank_accounts_only(self):
+    def test_gateway_reads_bank_accounts_and_loans_only(self):
         accounts = [NS(account_id="a", type="depository", balances=NS(current=12.34)),
-                    NS(account_id="b", type="credit", balances=NS(current=99.0))]
+                    NS(account_id="b", type="credit", balances=NS(current=99.0)),
+                    NS(account_id="l", type="loan", balances=NS(current=500.0)),
+                    NS(account_id="i", type="investment", balances=NS(current=7.0))]
         gateway = PlaidGateway(NS(accounts=NS(get=lambda access_token: NS(accounts=accounts))))
-        self.assertEqual(gateway.get_cash_balances("fake"), {"a": 1234})
+        self.assertEqual(gateway.get_account_balances("fake"), {"a": 1234, "l": 50000})
 
 
 class DeliveryTests(OverviewCase):

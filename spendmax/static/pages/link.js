@@ -48,7 +48,7 @@ async function reconnect(item) {
 
 async function removeItem(item) {
   const name = item.institution_name || "this institution";
-  if (!confirm(`Unlink ${name}? Its accounts and transactions are deleted from SpendMax and access is revoked at Plaid.`)) return;
+  if (!confirm(`Unlink ${name}? Its accounts, transactions, and cash and loan balance history are deleted from SpendMax and access is revoked at Plaid.`)) return;
   try { await api(`/api/items/${item.id}`, { method: "DELETE" }); toast(`Unlinked ${name}`); }
   catch (e) { toast(e.message, true); }
   await refreshItems();

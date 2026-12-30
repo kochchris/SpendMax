@@ -42,6 +42,13 @@ web UI on `127.0.0.1`.
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
   Cards that are charging you interest are ranked last.
+- **Balance history:** each refresh saves one balance per account and card per
+  day, and the Cards page charts the last 90 days: cards, loans and the two
+  together. History starts the day you upgrade to schema v11 (for a loan, the
+  first sync after that). The total uses the last known balance on days a bank
+  didn't answer, and names any card with no balance at all. Deleting a card
+  deletes its history. Unlinking a bank deletes its cash and loan history, and
+  keeps its cards'.
 
 ## Setup
 
@@ -194,6 +201,7 @@ spendmax/
   bills.py          monthly bills and what's due soon
   rewards.py        reward engine, best card, monthly report
   card_balances.py  card balances and which cards are charging interest
+  history.py        daily balance snapshots, and debt over time
   seed_cards.py     add cards from a JSON file
   overview.py       everything the Overview page shows
   web.py            FastAPI app, security middleware, link routes
