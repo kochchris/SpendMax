@@ -9,8 +9,8 @@ decisions matter as much as the features.
 
 **Stack:** Python, FastAPI, SQLite, plain HTML/CSS/JavaScript, Plaid, Tailscale
 
-> This repository contains no real financial data. Screenshots use Plaid's
-> Sandbox test bank, with made-up balances, deposits, bills and cards.
+> This repository contains no real financial data. Screenshots show the
+> app in Sandbox mode, with made-up balances, deposits, bills and cards.
 
 ![Overview page on a Mac, Sandbox data](docs/screenshots/overview-desktop.png)
 

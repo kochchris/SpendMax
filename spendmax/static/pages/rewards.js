@@ -95,7 +95,7 @@ async function rankCards(e) {
   } catch (err) { toast(err.message, true); }
 }
 
-const panel = (children) => el("div", { className: "panel" }, [el("table", {}, children)]);
+const panel = (children, className = "") => el("div", { className: "panel" }, [el("table", { className }, children)]);
 
 async function loadReport() {
   setMonthParam(month);
@@ -140,7 +140,7 @@ async function loadReport() {
       el("thead", {}, [el("tr", {}, ["Date", "Purchase", "Amount", "Paid with", "Better card", "Missed"].map((h, i) =>
         el("th", { className: i === 2 || i === 5 ? "num" : "", textContent: h })))]),
       el("tbody", {}, rows),
-    ]));
+    ], "missed"));
   } catch (e) { toast(e.message, true); }
 }
 

@@ -10,17 +10,17 @@
   <link rel="apple-touch-icon" href="/static/icon-180.png">
   <link rel="icon" href="/static/icon-192.png">
   <title>SpendMax: Cards</title>
-  <link rel="stylesheet" href="/static/app.css?v=3">
-  <script src="/static/app.js?v=3"></script>
-  <script src="/static/charts.js?v=3"></script>
-  <script src="/static/history.js?v=3"></script>
+  <link rel="stylesheet" href="/static/app.css?v=4">
+  <script src="/static/app.js?v=4"></script>
+  <script src="/static/charts.js?v=4"></script>
+  <script src="/static/history.js?v=4"></script>
 </head>
 <body>
 <main>
   <h1>Cards</h1>
   <p class="muted">Add each rewards card and its earning rules. Link a card to its Plaid account so SpendMax knows what you
-    actually earned. A rule for <b>Food and drink</b> covers everything under it. Leave the category empty for the
-    "everything else" rate (cards with no such rule earn 1x).</p>
+    actually earned. A rule for <b>Food and drink</b> covers everything under it. Pick <b>Everything else</b> for the
+    base rate (cards with no such rule earn 1x).</p>
 
   <div class="card">
     <form id="newCard" class="row">
@@ -38,7 +38,6 @@
   </div>
   <div id="history"></div>
   <div id="cards"></div>
-  <datalist id="plaidCats"></datalist>
 </main>
 
 <script src="/static/pages/cards.js"></script>

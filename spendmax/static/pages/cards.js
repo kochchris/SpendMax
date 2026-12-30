@@ -1,4 +1,5 @@
 let accounts = [];
+let rewardCategories = [];
 
 function x(n) { return `${n / 100}x`; }
 function accountOptions(select, selected) {
@@ -23,8 +24,12 @@ function ruleText(r) {
 }
 
 function ruleForm(card) {
-  const cat = el("input", { placeholder: "Category (empty = everything else)", size: 36 });
-  cat.setAttribute("list", "plaidCats");
+  // From a list, so a typo can't make a rule that never matches.
+  const cat = el("select", {}, [el("option", { value: "", textContent: "Everything else" })]);
+  cat.setAttribute("aria-label", "Reward category");
+  for (const [group, codes] of Map.groupBy(rewardCategories, (c) => plaidLabel(c).split(": ")[0])) {
+    cat.append(el("optgroup", { label: group }, codes.map((c) => el("option", { value: c, textContent: plaidLabel(c) }))));
+  }
   const mult = el("input", { className: "money", style: "width:4rem", placeholder: "3", required: true, inputMode: "decimal" });
   const cap = el("input", { className: "money", placeholder: "cap $ (opt.)", inputMode: "decimal" });
   const period = el("select", {}, [el("option", { value: "", textContent: "no cap" }),
@@ -37,7 +42,7 @@ function ruleForm(card) {
   form.onsubmit = (e) => {
     e.preventDefault();
     call(`/api/cards/${card.id}/rules`, { method: "POST", body: {
-      match_category: plaidCode(cat.value) || null, multiplier: mult.value, cap: cap.value || null,
+      match_category: cat.value || null, multiplier: mult.value, cap: cap.value || null,
       cap_period: period.value || null, start_date: start.value || null, end_date: end.value || null,
     }}, "Rule added").catch(() => {});
   };
@@ -105,10 +110,10 @@ function renderCard(card) {
 async function load() {
   loadHistory();
   try {
-    const [{ cards, accounts: accts }, { plaid_categories }] = await Promise.all([api("/api/cards"), api("/api/rules")]);
+    const [{ cards, accounts: accts }, { plaid_categories }, { categories: known }] = await Promise.all([api("/api/cards"), api("/api/rules"), api("/api/lookup-options")]);
     accounts = accts;
     accountOptions(document.getElementById("cAccount"), null);
-    document.getElementById("plaidCats").replaceChildren(...plaidOptions(plaid_categories));
+    rewardCategories = [...new Set([...plaid_categories, ...known.bonus, ...known.other])].sort();
     const box = document.getElementById("cards");
     box.replaceChildren(...cards.map(renderCard));
     if (!cards.length) box.append(el("p", { className: "muted", textContent: "No cards yet." }));

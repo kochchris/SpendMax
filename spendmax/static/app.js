@@ -5,6 +5,7 @@
 const NAV = [
   ["/", "Overview", "M3 9.5 10 3.5l7 6M5 8.5V16h10V8.5"],
   ["/forecast", "Forecast", "M3 6.5h4v4h4v3h3v-6h3M3 16.5h14"],
+  ["/#bills", "Bills", "M5 2.5h10v15l-2.5-1.8L10 17.5l-2.5-1.8L5 17.5ZM7.5 7h5M7.5 10.5h5"],
   ["/spending", "Spending", "M10 3v7l5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z"],
   ["/transactions", "Transactions", "M4 6h12M4 10h12M4 14h8"],
   ["/cards", "Cards", "M3 5.5h14v9H3ZM3 8.5h14M5.5 12h3"],
@@ -37,11 +38,23 @@ function renderNav() {
     if (typeof entry === "string") { nav.append(el("span", { className: "heading", textContent: entry })); continue; }
     const [href, label, path] = entry;
     const link = el("a", { href, className: TABS.includes(href) ? "tab" : "extra" }, [icon(path), label]);
-    if (location.pathname === href) { link.classList.add("active"); link.setAttribute("aria-current", "page"); }
     nav.append(link);
   }
-  const more = el("button", { type: "button", className: TABS.includes(location.pathname) ? "more" : "more active" }, [icon(MORE_ICON), "More"]);
-  more.setAttribute("aria-expanded", "false");
+  const more = el("button", { type: "button", className: "more" }, [icon(MORE_ICON), "More"]);
+  // Bills is a section of the Overview, so which link is current can change without a page load.
+  const markCurrent = () => {
+    const here = location.pathname + (location.pathname === "/" && location.hash === "#bills" ? "#bills" : "");
+    for (const link of nav.querySelectorAll("a")) {
+      const current = link.getAttribute("href") === here;
+      link.classList.toggle("active", current);
+      if (current) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+    }
+    more.classList.toggle("active", !TABS.includes(here));
+    nav.classList.remove("open");
+    more.setAttribute("aria-expanded", "false");
+  };
+  markCurrent();
+  addEventListener("hashchange", markCurrent);
   more.onclick = () => more.setAttribute("aria-expanded", String(nav.classList.toggle("open")));
   nav.append(more);
   const badge = el("span", { className: "tag" });
@@ -210,14 +223,14 @@ function ago(iso) {
   return `${Math.round(mins / 1440)} days ago`;
 }
 
-// "Last synced 2h ago", beside the Sync button on pages that have one.
+// "Synced 2h ago", amber once it's over 24 hours old, beside the Sync button on pages that have one.
 async function showSyncStatus() {
   const box = document.getElementById("synced");
   if (!box) return;
   const { sync } = await api("/api/items");
   if (!sync) { box.textContent = ""; return; }
-  const last = sync.last_synced_at ? `ast synced ${ago(sync.last_synced_at)}` : "";
-  const text = { failed: `Last sync failed${last && ` · l${last}`}`, never: "Not fully synced yet" }[sync.state] || `L${last}`;
+  const last = sync.last_synced_at ? `ynced ${ago(sync.last_synced_at)}` : "";
+  const text = { failed: `Last sync failed${last && ` · s${last}`}`, never: "Not fully synced yet" }[sync.state] || `S${last}`;
   box.textContent = text;
   box.className = `sub ${{ failed: "neg", stale: "amber", never: "amber" }[sync.state] || ""}`;
 }
