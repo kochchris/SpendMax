@@ -58,14 +58,15 @@ function render(o) {
 
 function heroCard(o) {
   const cents = o.safe_to_spend_cents;
-  const { days, must_pay_cents, balances_cents } = o.due;
-  let why = `${money(o.cash.cents ?? 0)} cash − ${money(must_pay_cents)} in must-pay bills`;
+  const { days, must_pay_cents, balances_cents, past_due_cents, past_due } = o.due;
+  let why = `${money(o.cash.cents ?? 0)} cash − ${money(must_pay_cents)} in must-pay bills${o.due.bills.some((b) => b.payment) ? " not yet paid" : ""}`;
   if (cents === null) why = o.cash.accounts.length ? "Sync to get your cash balance" : "Choose which accounts count as cash under Settings";
   else if (!o.bills.length) why = "This is all your cash: no bills are listed yet";
   return el("section", { className: "card hero" }, [
     el("div", { className: "label", textContent: `Safe to spend for the next ${days} days` }),
     el("div", { className: `value ${cents > 0 ? "pos" : cents < 0 ? "neg" : ""}`, textContent: cents === null ? "—" : money(cents) }),
     el("div", { className: "muted", textContent: why }),
+    ...(cents !== null && past_due_cents ? [el("div", { className: "neg", textContent: `− ${money(past_due_cents)} past due and not marked paid: ${[...new Set(past_due.map((b) => b.name))].join(", ")}` })] : []),
     ...(cents !== null && balances_cents ? [el("div", { className: "sub", textContent: `Not subtracted: ${money(balances_cents)} in card balances` })] : [])]);
 }
 
@@ -145,18 +146,56 @@ function amountSource(b) {
     textContent: why ? `Using the amount you typed: ${why}` : `Current balance ${money(b.amount_cents)} · as of ${shortDate(b.auto.as_of)}` })];
 }
 
+const setPaid = (b, transaction_id = null) => save(`/api/bills/${b.id}/paid/${b.due}`, "PUT", { transaction_id });
+const small = (textContent, onclick) => el("button", { type: "button", className: "small", textContent, onclick });
+
+// Paid and how, or what might be the payment. A maybe never counts as paid.
+function paymentLines(b) {
+  if (b.payment) {
+    const { status, source, paid_date, amount_cents } = b.payment;
+    const text = status === "confirm" ? `Paid, confirm amount: ${money(amount_cents)} on ${shortDate(paid_date)} · ${money(Math.max(0, b.amount_cents - amount_cents))} left`
+      : source === "matched" ? `Paid ${shortDate(paid_date)} · ${money(amount_cents)}` : `Marked paid ${shortDate(paid_date)}`;
+    return [el("div", { className: status === "confirm" ? "sub amber" : "sub pos", textContent: text }),
+      el("div", { className: "row actions" }, [...(status === "confirm" ? [small("Amount is right", () => setPaid(b, b.payment.transaction_id))] : []),
+        small("Not paid", () => save(`/api/bills/${b.id}/paid/${b.due}`, "DELETE"))])];
+  }
+  const why = (p) => p.reversed ? ", but it was returned" : p.pending ? ", still pending" : "";
+  return [...b.possible.map((p) => el("div", { className: "row actions" }, [
+    el("span", { className: "sub amber", textContent: `Possible payment: ${money(p.amount_cents)} on ${shortDate(p.date)}${why(p)}` }),
+    small("This paid it", () => setPaid(b, p.transaction_id))])),
+    el("div", { className: "row actions" }, [small("Mark paid", () => setPaid(b))])];
+}
+
+function dueRow(b, today) {
+  const paid = b.payment?.status === "paid";
+  const name = el(paid ? "s" : "span", { textContent: b.name });
+  return el("tr", {}, [
+    el("td", { className: "nowrap muted", textContent: b.due === today ? "Today" : shortDate(b.due) }),
+    el("td", {}, [el("div", {}, [name, " ", el("span", { className: "tag", textContent: PAYMENT_TYPES[b.payment_type] })]),
+      ...(b.card_name ? [el("div", { className: "sub", textContent: `Card: ${b.card_name}` })] : []), ...(paid ? [] : amountSource(b)), ...paymentLines(b)]),
+    el("td", { className: "num" }, [el(paid ? "s" : "span", { textContent: money(b.amount_cents) })])]);
+}
+
 function dueCard(o) {
-  const { bills, total_cents, days } = o.due;
-  const table = el("table", { className: "compact" }, [el("tbody", {}, bills.map((b) => el("tr", {}, [
-    el("td", { className: "nowrap muted", textContent: b.due === o.today ? "Today" : shortDate(b.due) }),
-    el("td", {}, [el("div", {}, [b.name, " ", el("span", { className: "tag", textContent: PAYMENT_TYPES[b.payment_type] })]), ...(b.card_name ? [el("div", { className: "sub", textContent: `Card: ${b.card_name}` })] : []), ...amountSource(b)]),
-    el("td", { className: "num", textContent: money(b.amount_cents) })])))]);
+  const { bills, past_due, past_due_cents, total_cents, days } = o.due;
+  const group = (title, rows, cents) => rows.length ? [
+    el("div", { className: "row", style: "margin-top:.75rem" }, [el("strong", { className: "grow", textContent: title }), ...(cents === null ? [] : [el("span", { textContent: money(cents) })])]),
+    el("table", { className: "compact" }, [el("tbody", {}, rows.map((b) => dueRow(b, o.today)))])] : [];
+  const unpaid = bills.filter((b) => !b.payment);
+  const sum = (rows) => rows.reduce((n, b) => n + b.amount_cents, 0);
   return card(`Due in the next ${days} days`, [
-    ...(bills.length ? [table, dueSplit(o.due)] : [empty(o.bills.length ? `Nothing due in the next ${days} days.` : "No bills listed yet. Add your bills and card minimums below.")]),
+    ...(past_due.length ? [el("div", { className: "notice" }, [
+      ...group("Past due, not marked paid", past_due, past_due_cents),
+      el("div", { className: "sub", textContent: "Subtracted from safe to spend until you mark it paid." })])] : []),
+    ...group("You pay", unpaid.filter((b) => !b.autopay), sum(unpaid.filter((b) => !b.autopay))),
+    ...group("Autopay will pull", unpaid.filter((b) => b.autopay), sum(unpaid.filter((b) => b.autopay))),
+    ...group("Paid, confirm amount", bills.filter((b) => b.payment?.status === "confirm"), null),
+    ...group("Paid", bills.filter((b) => b.payment?.status === "paid"), null),
+    ...(bills.length ? [total_cents ? dueSplit(o.due) : empty("Everything due is marked paid.")] : [empty(o.bills.length ? `Nothing due in the next ${days} days.` : "No bills listed yet. Add your bills and card minimums below.")]),
     editor("bills", `Edit bills (${o.bills.length})`, [
-      el("p", { className: "muted", textContent: "Monthly bills and card payments. Day 31 means the last day of the month. This list can't tell what you've already paid. A statement balance on a linked card can use the card's current balance, which includes purchases since the statement; the amount you type is the fallback." }),
+      el("p", { className: "muted", textContent: "Monthly bills and card payments. Day 31 means the last day of the month. Bills for a linked card are marked paid when one clear payment shows up on that card; mark the rest yourself. A statement balance on a linked card can use the card's current balance, which includes purchases since the statement; the amount you type is the fallback." }),
       ...o.bills.map(billForm), billForm(null)]),
-  ], bills.length ? [el("strong", { textContent: money(total_cents) })] : []);
+  ], total_cents ? [el("strong", { textContent: money(total_cents) })] : []);
 }
 
 // One bill's fields; null gives the blank "add" row.
@@ -185,6 +224,11 @@ function billForm(bill) {
   showSource();
   const form = el("form", { className: "row", style: "margin-bottom:.5rem" }, [name, amount, day, type, cardSelect, source,
     el("button", { textContent: bill ? "Save" : "Add", className: bill ? "" : "primary" })]);
+  if (bill) {
+    const autopay = el("input", { type: "checkbox", checked: bill.autopay });
+    autopay.onchange = () => save(`/api/bills/${bill.id}/autopay`, "PUT", { autopay: autopay.checked });
+    form.append(el("label", { className: "row mac-only" }, [autopay, "Autopay"]));
+  }
   if (bill) form.append(el("button", { type: "button", className: "danger", textContent: "Remove",
     onclick: () => { if (confirm(`Remove ${bill.name}?`)) save(`/api/bills/${bill.id}`, "DELETE"); } }));
   form.onsubmit = (e) => {

@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from spendmax import bills, cash, overview
+from spendmax import bill_payments, bills, cash, overview
 from spendmax.routes_spending import parse_money
 from spendmax.web import get_conn
 
@@ -33,6 +33,14 @@ class BillIn(BaseModel):
     amount_source: Literal["manual", "current"]
 
 
+class AutopayIn(BaseModel):
+    autopay: bool
+
+
+class PaidIn(BaseModel):
+    transaction_id: int | None = None  # one of the possible payments, or None for "I paid it"
+
+
 @router.get("/overview/{month}")
 def get_overview(month: str, conn=Depends(get_conn)) -> dict:
     return overview.overview(conn, month)
@@ -52,18 +60,43 @@ def put_choices(body: ChoicesIn, conn=Depends(get_conn)) -> dict:
 
 @router.post("/bills")
 def post_bill(body: BillIn, conn=Depends(get_conn)) -> dict:
-    return {"id": bills.save_bill(conn, body.name, parse_money(body.amount), body.due_day, body.card_id,
-                                  payment_type=body.payment_type, amount_source=body.amount_source)}
+    bill_id = bills.save_bill(conn, body.name, parse_money(body.amount), body.due_day, body.card_id,
+                              payment_type=body.payment_type, amount_source=body.amount_source)
+    bill_payments.match(conn)
+    return {"id": bill_id}
 
 
 @router.put("/bills/{bill_id}")
 def put_bill(bill_id: int, body: BillIn, conn=Depends(get_conn)) -> dict:
+    before = bill_payments.terms(conn, bill_id)
     bills.save_bill(conn, body.name, parse_money(body.amount), body.due_day, body.card_id, bill_id,
                     body.payment_type, body.amount_source)
+    if bill_payments.terms(conn, bill_id) != before:
+        bill_payments.move_dues(conn, bill_id, body.due_day)
+        bill_payments.forget_matches(conn, bill_id)
+    bill_payments.match(conn)
     return {"ok": True}
 
 
 @router.delete("/bills/{bill_id}")
 def remove_bill(bill_id: int, conn=Depends(get_conn)) -> dict:
     bills.delete_bill(conn, bill_id)
+    return {"ok": True}
+
+
+@router.put("/bills/{bill_id}/autopay")
+def put_autopay(bill_id: int, body: AutopayIn, conn=Depends(get_conn)) -> dict:
+    bills.set_autopay(conn, bill_id, body.autopay)
+    return {"ok": True}
+
+
+@router.put("/bills/{bill_id}/paid/{due_date}")
+def put_paid(bill_id: int, due_date: str, body: PaidIn, conn=Depends(get_conn)) -> dict:
+    bill_payments.mark_paid(conn, bill_id, due_date, body.transaction_id)
+    return {"ok": True}
+
+
+@router.delete("/bills/{bill_id}/paid/{due_date}")
+def remove_paid(bill_id: int, due_date: str, conn=Depends(get_conn)) -> dict:
+    bill_payments.mark_unpaid(conn, bill_id, due_date)
     return {"ok": True}
