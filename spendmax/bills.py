@@ -54,8 +54,8 @@ def save_bill(conn, name: str, amount_cents: int, due_day: int, card_id: int | N
     _check_source(conn, amount_source, payment_type, card_id)
     values = (name, amount_cents, due_day, card_id, payment_type, amount_source)
     if bill_id is None:
-        return conn.execute("INSERT INTO bills (name, amount_cents, due_day, card_id, payment_type, amount_source)"
-                            " VALUES (?, ?, ?, ?, ?, ?)", values).lastrowid
+        return conn.execute("INSERT INTO bills (name, amount_cents, due_day, card_id, payment_type, amount_source, tracked_from)"
+                            " VALUES (?, ?, ?, ?, ?, ?, ?)", (*values, dt.date.today().isoformat())).lastrowid
     if not conn.execute("UPDATE bills SET name = ?, amount_cents = ?, due_day = ?, card_id = ?, payment_type = ?,"
                         " amount_source = ?"
                         " WHERE id = ?", (*values, bill_id)).rowcount:

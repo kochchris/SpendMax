@@ -115,6 +115,13 @@ def terms(conn, bill_id: int) -> tuple | None:
     return row and tuple(row)
 
 
+def move_dues(conn, bill_id: int, due_day: int) -> None:
+    """The bill's due day changed: each month's answer moves to that month's new date."""
+    for r in conn.execute("SELECT id, due_date FROM bill_payments WHERE bill_id = ?", (bill_id,)).fetchall():
+        month = dt.date.fromisoformat(r["due_date"]).replace(day=1)
+        conn.execute("UPDATE bill_payments SET due_date = ? WHERE id = ?", (bills.next_due(due_day, month).isoformat(), r["id"]))
+
+
 def forget_matches(conn, bill_id: int) -> None:
     """After a bill's terms change, its automatic matches have to be earned again."""
     conn.execute("DELETE FROM bill_payments WHERE bill_id = ? AND source = 'matched'", (bill_id,))
@@ -172,8 +179,8 @@ def _left(bill: dict) -> int:
 
 
 def due_view(conn: sqlite3.Connection, all_bills: list[dict], today: dt.date) -> dict:
-    """Bills due soon, each with its payment or possible payments, and bills whose
-    date passed in the last week without being marked paid."""
+    """Bills due soon, each with its payment or possible payments, and past-due
+    ones: every date that passed since the bill was first tracked, until it's marked paid."""
     rows = {(r["bill_id"], r["due_date"]): dict(r) for r in conn.execute(
         # a match is worth nothing without its transaction (say, the bank was unlinked)
         "SELECT * FROM bill_payments WHERE source = 'manual' OR transaction_id IS NOT NULL")}
@@ -190,11 +197,12 @@ def due_view(conn: sqlite3.Connection, all_bills: list[dict], today: dt.date) ->
 
     soon = [with_payment(b) for b in bills.due_soon(all_bills, today)]
     past = [with_payment(b | {"due": due.isoformat()}) for b in all_bills
-            for due in cycles(b["due_day"], today - dt.timedelta(days=LATE_DAYS), today - dt.timedelta(days=1))]
+            for due in cycles(b["due_day"], dt.date.fromisoformat(b["tracked_from"]), today - dt.timedelta(days=1))]
+    past = sorted((b | {"left_cents": left} for b in past if (left := _left(b))), key=lambda b: (b["due"], b["name"]))
     # Until you confirm a part payment, the rest of that balance still counts.
     unpaid = [b | {"amount_cents": left} for b in soon if (left := _left(b))]
     by_itself = sum(b["amount_cents"] for b in unpaid if b["autopay"])
     totals = bills.totals(unpaid)
     return {"bills": soon, "days": bills.DUE_SOON_DAYS,
-            "past_due": sorted((b for b in past if b["payment"] is None), key=lambda b: (b["due"], b["name"])),
+            "past_due": past, "past_due_cents": sum(b["left_cents"] for b in past),
             "autopay_cents": by_itself, "you_pay_cents": totals["total_cents"] - by_itself} | totals

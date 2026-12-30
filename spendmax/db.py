@@ -240,6 +240,9 @@ MIGRATIONS: list[str] = [
     # own "no, it isn't", so a matching payment can't mark it again.
     """
     ALTER TABLE bills ADD COLUMN autopay INTEGER NOT NULL DEFAULT 0 CHECK (autopay IN (0, 1));
+    -- Due dates before this were never asked about, so they can't be past due.
+    ALTER TABLE bills ADD COLUMN tracked_from TEXT;
+    UPDATE bills SET tracked_from = date('now', 'localtime', '-7 days');
 
     CREATE TABLE bill_payments (
         id             INTEGER PRIMARY KEY,

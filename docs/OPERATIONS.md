@@ -23,7 +23,8 @@ web UI on `127.0.0.1`.
   "paid, confirm amount", and the rest still counts until you confirm. Anything unclear (two payments, a small one, a
   transfer, one that was returned) is only offered as a possible payment. Mark
   or unmark any bill by hand. Your answer always wins. Paid bills leave
-  safe-to-spend. A bill whose date passed unpaid stays listed for a week. Set
+  safe-to-spend. A past-due bill of any type stays listed, and is subtracted
+  from safe-to-spend, until you mark it paid. Set
   autopay per bill on the Mac to see what pulls itself. Each bill is a minimum, a statement or adjusted
   balance, or fixed, so what you must pay is totaled apart from balances you
   pay to avoid interest. A statement balance on a linked card can use the

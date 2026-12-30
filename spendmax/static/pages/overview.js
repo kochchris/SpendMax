@@ -58,7 +58,7 @@ function render(o) {
 
 function heroCard(o) {
   const cents = o.safe_to_spend_cents;
-  const { days, must_pay_cents, balances_cents } = o.due;
+  const { days, must_pay_cents, balances_cents, past_due_cents, past_due } = o.due;
   let why = `${money(o.cash.cents ?? 0)} cash − ${money(must_pay_cents)} in must-pay bills${o.due.bills.some((b) => b.payment) ? " not yet paid" : ""}`;
   if (cents === null) why = o.cash.accounts.length ? "Sync to get your cash balance" : "Choose which accounts count as cash under Settings";
   else if (!o.bills.length) why = "This is all your cash: no bills are listed yet";
@@ -66,6 +66,7 @@ function heroCard(o) {
     el("div", { className: "label", textContent: `Safe to spend for the next ${days} days` }),
     el("div", { className: `value ${cents > 0 ? "pos" : cents < 0 ? "neg" : ""}`, textContent: cents === null ? "—" : money(cents) }),
     el("div", { className: "muted", textContent: why }),
+    ...(cents !== null && past_due_cents ? [el("div", { className: "neg", textContent: `− ${money(past_due_cents)} past due and not marked paid: ${[...new Set(past_due.map((b) => b.name))].join(", ")}` })] : []),
     ...(cents !== null && balances_cents ? [el("div", { className: "sub", textContent: `Not subtracted: ${money(balances_cents)} in card balances` })] : [])]);
 }
 
@@ -176,7 +177,7 @@ function dueRow(b, today) {
 }
 
 function dueCard(o) {
-  const { bills, past_due, total_cents, days } = o.due;
+  const { bills, past_due, past_due_cents, total_cents, days } = o.due;
   const group = (title, rows, cents) => rows.length ? [
     el("div", { className: "row", style: "margin-top:.75rem" }, [el("strong", { className: "grow", textContent: title }), ...(cents === null ? [] : [el("span", { textContent: money(cents) })])]),
     el("table", { className: "compact" }, [el("tbody", {}, rows.map((b) => dueRow(b, o.today)))])] : [];
@@ -184,8 +185,8 @@ function dueCard(o) {
   const sum = (rows) => rows.reduce((n, b) => n + b.amount_cents, 0);
   return card(`Due in the next ${days} days`, [
     ...(past_due.length ? [el("div", { className: "notice" }, [
-      ...group("Due date passed, not marked paid", past_due, null),
-      el("div", { className: "sub", textContent: "Not subtracted from safe to spend. If one is still unpaid, that money isn't yours to spend." })])] : []),
+      ...group("Past due, not marked paid", past_due, past_due_cents),
+      el("div", { className: "sub", textContent: "Subtracted from safe to spend until you mark it paid." })])] : []),
     ...group("You pay", unpaid.filter((b) => !b.autopay), sum(unpaid.filter((b) => !b.autopay))),
     ...group("Autopay will pull", unpaid.filter((b) => b.autopay), sum(unpaid.filter((b) => b.autopay))),
     ...group("Paid, confirm amount", bills.filter((b) => b.payment?.status === "confirm"), null),

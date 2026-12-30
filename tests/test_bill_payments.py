@@ -43,6 +43,9 @@ class PaidCase(unittest.TestCase):
             "INSERT INTO transactions (account_id, plaid_transaction_id, date, name, amount_cents, plaid_category, pending)"
             " VALUES (?, ?, ?, 'PAYMENT', ?, ?, ?)", (self.ids[account], f"t{n}", date, -cents, category, pending)).lastrowid
 
+    def track(self, bill, since):
+        self.conn.execute("UPDATE bills SET tracked_from = ? WHERE id = ?", (since, bill))
+
     def look(self, today=TODAY, match=True):
         if match:
             bill_payments.match(self.conn, today)
@@ -191,13 +194,29 @@ class CycleTests(PaidCase):
         got = bill_payments.cycles(31, dt.date(2027, 1, 31), dt.date(2027, 4, 30))
         self.assertEqual([d.isoformat() for d in got], ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"])
 
-    def test_a_passed_bill_stays_visible_for_a_week_until_marked(self):
+    def test_a_past_due_bill_stays_until_marked(self):
         bill = self.bill(10000, card=None, day=18)
-        for day, shown in ((18, False), (19, True), (25, True), (26, False)):
-            due = self.look(dt.date(2026, 12, day))["due"]
-            self.assertEqual([b["due"] for b in due["past_due"]], ["2026-12-18"] if shown else [], day)
+        self.track(bill, "2026-12-01")
+        dues = lambda day: [b["due"] for b in self.look(dt.date.fromisoformat(day))["due"]["past_due"]]
+        self.assertEqual((dues("2026-12-18"), dues("2026-12-19"), dues("2027-01-10")), ([], ["2026-12-18"], ["2026-12-18"]))
+        self.assertEqual(dues("2027-01-19"), ["2026-12-18", "2027-01-18"])
         bill_payments.mark_paid(self.conn, bill, "2026-12-18", today=TODAY)
+        self.assertEqual(dues("2027-01-19"), ["2027-01-18"])
+
+    def test_dates_before_a_bill_was_added_are_not_past_due(self):
+        bill = self.bill(10000, card=None, day=18)
+        self.track(bill, "2026-12-19")
         self.assertEqual(self.look()["due"]["past_due"], [])
+
+    def test_changing_the_due_day_keeps_each_months_answer(self):
+        bill = self.bill(10000, card=None, day=31)
+        self.track(bill, "2027-01-01")
+        for due in ("2027-01-31", "2027-02-28"):
+            bill_payments.mark_paid(self.conn, bill, due, today=TODAY)
+        bills.save_bill(self.conn, "Card bill", 10000, 5, None, bill)
+        bill_payments.move_dues(self.conn, bill, 5)
+        self.assertEqual(self.look(dt.date(2027, 2, 20))["due"]["past_due"], [])
+        self.assertEqual(bills.list_bills(self.conn, TODAY)[0]["paid_dues"], ["2027-01-05", "2027-02-05"])
 
 
 class YourSayTests(PaidCase):
@@ -263,6 +282,27 @@ class SafeToSpendTests(PaidCase):
         bill_payments.mark_unpaid(self.conn, phone, "2026-12-22")
         self.assertEqual(self.look()["safe_to_spend_cents"], 97000)
 
+    def test_past_due_is_subtracted_whatever_its_type_until_marked(self):
+        minimum = self.bill(3000, card=None, day=15, name="Minimum")
+        statement = self.bill(20000, "statement", card=None, day=16, name="Statement")
+        for bill in (minimum, statement):
+            self.track(bill, "2026-12-10")
+        o = self.look()
+        self.assertEqual((o["due"]["past_due_cents"], o["due"]["must_pay_cents"], o["safe_to_spend_cents"]), (23000, 0, 77000))
+        bill_payments.mark_paid(self.conn, statement, "2026-12-16", today=TODAY)
+        self.assertEqual(self.look()["safe_to_spend_cents"], 97000)
+        bill_payments.mark_paid(self.conn, minimum, "2026-12-15", today=TODAY)
+        self.assertEqual(self.look()["safe_to_spend_cents"], 100000)
+
+    def test_past_due_part_payment_leaves_the_rest_until_confirmed(self):
+        self.track(self.bill(4000, name="Minimum", day=15), "2026-12-10")
+        bill = self.bill(80000, "statement", name="Statement", day=15)
+        self.track(bill, "2026-12-10")
+        paid = self.pay("2026-12-14", 5000)
+        self.assertEqual(self.look()["due"]["past_due_cents"], 75000)
+        bill_payments.mark_paid(self.conn, bill, "2026-12-15", paid, TODAY)
+        self.assertEqual(self.look()["due"]["past_due_cents"], 0)
+
     def test_ambiguous_payments_leave_it_alone(self):
         self.bill(10000)
         self.pay("2026-12-15", 10000)
@@ -302,6 +342,7 @@ class WiringTests(PaidCase):
             self.addCleanup(conn.close)
             [b] = bills.list_bills(conn, TODAY)
             self.assertEqual((b["amount_cents"], b["autopay"], b["paid_dues"]), (4200, False, []))
+            self.assertIn((dt.date.today() - dt.date.fromisoformat(b["tracked_from"])).days, (7, 8))
 
 
 class ApiTests(unittest.TestCase):

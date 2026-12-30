@@ -72,6 +72,7 @@ def put_bill(bill_id: int, body: BillIn, conn=Depends(get_conn)) -> dict:
     bills.save_bill(conn, body.name, parse_money(body.amount), body.due_day, body.card_id, bill_id,
                     body.payment_type, body.amount_source)
     if bill_payments.terms(conn, bill_id) != before:
+        bill_payments.move_dues(conn, bill_id, body.due_day)
         bill_payments.forget_matches(conn, bill_id)
     bill_payments.match(conn)
     return {"ok": True}
