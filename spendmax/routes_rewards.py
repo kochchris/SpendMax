@@ -5,10 +5,11 @@ from __future__ import annotations
 import datetime as dt
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
-from spendmax import card_balances, merchants, rewards
+from spendmax import card_balances, history, merchants, rewards
+from spendmax.db import transaction
 from spendmax.routes_spending import parse_money
 from spendmax.web import get_conn, get_gateway
 
@@ -72,6 +73,11 @@ def refresh_balances(conn=Depends(get_conn), gateway=Depends(get_gateway)) -> di
     return card_balances.refresh(conn, gateway)
 
 
+@router.get("/history")
+def get_history(days: int = Query(default=90, ge=1, le=3660), conn=Depends(get_conn)) -> dict:
+    return history.report(conn, days)
+
+
 @router.patch("/cards/{card_id}")
 def patch_card(card_id: int, body: CardPatch, conn=Depends(get_conn)) -> dict:
     fields = {}
@@ -100,7 +106,10 @@ def patch_card(card_id: int, body: CardPatch, conn=Depends(get_conn)) -> dict:
         fields["interest_override"] = {"auto": None, "yes": 1, "no": 0}[body.interest]
     if body.confirmed:
         fields["to_confirm"] = None
-    rewards.update_card(conn, card_id, **fields)
+    with transaction(conn):
+        rewards.update_card(conn, card_id, **fields)
+        if fields.get("balance_cents") is not None:
+            history.record_card(conn, card_id, fields["balance_date"])
     return {"ok": True}
 
 

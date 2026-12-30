@@ -102,6 +102,63 @@ function cashFlowChart(flow) {
   ]);
 }
 
+// One balance over time. points: [{date, balance_cents}], oldest first. Days are
+// spaced by date, so a gap in the readings looks like a gap.
+function balanceChart(points, label) {
+  const H = 200, TOP = 8, BOTTOM = 24, LEFT = 52, RIGHT = 12;
+  const plot = el("div", { className: "chart", style: `height:${H}px` });
+  const tip = el("div", { className: "tip", hidden: true });
+  const day = (iso) => Date.parse(iso) / 86400000;
+  const first = day(points[0].date), span = day(points.at(-1).date) - first;
+
+  function draw() {
+    const width = plot.clientWidth;
+    if (!width) return;
+    const ticks = axisTicks(Math.max(0, ...points.map((p) => p.balance_cents)) / 100);
+    const top = ticks.at(-1);
+    const y = (cents) => TOP + (H - TOP - BOTTOM) * (1 - Math.max(0, cents) / 100 / top);
+    const x = (p) => LEFT + RIGHT + (width - LEFT - 2 * RIGHT) * (span ? (day(p.date) - first) / span : 0.5);
+    const root = svg("svg", { height: H, viewBox: `0 0 ${width} ${H}`, role: "group", "aria-label": `${label} by day` });
+    for (const t of ticks) {
+      root.append(svg("line", { x1: LEFT, x2: width, y1: y(t * 100), y2: y(t * 100), style: `stroke:var(${t ? "--grid" : "--axis"})` }),
+        svg("text", { x: LEFT - 8, y: y(t * 100) + 4, "text-anchor": "end" }, [axisLabel(t, top)]));
+    }
+    root.append(svg("polyline", { points: points.map((p) => `${x(p)},${y(p.balance_cents)}`).join(" "),
+      style: "fill:none;stroke:var(--series-1);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;pointer-events:none" }));
+    const last = points.at(-1);
+    root.append(svg("circle", { cx: x(last), cy: y(last.balance_cents), r: 4, style: "fill:var(--series-1);stroke:var(--surface);stroke-width:2;pointer-events:none" }));
+    const marker = svg("circle", { r: 4, visibility: "hidden", style: "fill:var(--series-1);stroke:var(--surface);stroke-width:2;pointer-events:none" });
+
+    points.forEach((p, i) => {  // each day answers for the space halfway to its neighbours
+      const from = i ? (x(points[i - 1]) + x(p)) / 2 : LEFT;
+      const to = i < points.length - 1 ? (x(p) + x(points[i + 1])) / 2 : width;
+      const hit = svg("rect", { class: "band", x: from, y: 0, width: to - from, height: H - BOTTOM, tabindex: 0, role: "img",
+        "aria-label": `${shortDate(p.date)}: ${money(p.balance_cents)}` });
+      const show = () => {
+        tip.replaceChildren(el("div", { className: "muted", textContent: shortDate(p.date) }), el("b", { textContent: money(p.balance_cents) }));
+        tip.hidden = false;
+        tip.style.left = `${Math.max(0, Math.min(x(p) - tip.offsetWidth / 2, width - tip.offsetWidth))}px`;
+        marker.setAttribute("cx", x(p)); marker.setAttribute("cy", y(p.balance_cents)); marker.setAttribute("visibility", "visible");
+      };
+      const hide = () => { tip.hidden = true; marker.setAttribute("visibility", "hidden"); };
+      for (const e of ["pointerenter", "focus"]) hit.addEventListener(e, show);
+      for (const e of ["pointerleave", "blur"]) hit.addEventListener(e, hide);
+      root.append(hit);
+    });
+    root.append(marker);
+    const ends = span ? [[points[0], "start"], [last, "end"]] : [[last, "middle"]];
+    for (const [p, anchor] of ends) root.append(svg("text", { x: x(p), y: H - 6, "text-anchor": anchor }, [shortDate(p.date)]));
+    tip.hidden = true;
+    plot.replaceChildren(root, tip);
+  }
+
+  let drawnWidth = 0;
+  new ResizeObserver(() => requestAnimationFrame(() => {
+    if (plot.clientWidth !== drawnWidth) { drawnWidth = plot.clientWidth; draw(); }
+  })).observe(plot);
+  return el("div", {}, [plot, dataTable(["Day", "Balance"], points.toReversed().map((p) => [shortDate(p.date), money(p.balance_cents)]))]);
+}
+
 // Ranked horizontal bars, every value labelled. rows: [{name, cents}], largest first.
 function rankedBars(rows, limit = 7) {
   const shown = rows.length > limit + 1 ? rows.slice(0, limit) : rows;

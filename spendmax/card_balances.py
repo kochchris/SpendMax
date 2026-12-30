@@ -10,7 +10,8 @@ import datetime as dt
 import logging
 import sqlite3
 
-from spendmax import tokens
+from spendmax import history, tokens
+from spendmax.db import transaction
 from spendmax.plaid_gateway import PlaidError
 
 log = logging.getLogger("spendmax.card_balances")
@@ -35,16 +36,23 @@ def refresh(conn: sqlite3.Connection, gateway, today: str | None = None) -> dict
             log.warning("card balances failed for item %s: %s", item["id"], code)
             errors.append({"institution_name": item["institution_name"], "error": code})
             continue
-        for plaid_id, (balance, limit) in balances.items():
-            if balance is None and limit is None:
-                continue
-            # Keep what we have (perhaps typed by hand) where the bank sends nothing.
-            updated += conn.execute(
-                "UPDATE cards SET balance_cents = COALESCE(?, balance_cents),"
-                " balance_date = CASE WHEN ? IS NULL THEN balance_date ELSE ? END,"
-                " credit_limit_cents = COALESCE(?, credit_limit_cents)"
-                " WHERE account_id = (SELECT id FROM accounts WHERE plaid_account_id = ? AND item_id = ?)",
-                (balance, balance, today, limit, plaid_id, item["id"])).rowcount
+        with transaction(conn):
+            for plaid_id, (balance, limit) in balances.items():
+                if balance is None and limit is None:
+                    continue
+                # Keep what we have (perhaps typed by hand) where the bank sends nothing.
+                card = conn.execute(
+                    "UPDATE cards SET balance_cents = COALESCE(?, balance_cents),"
+                    " balance_date = CASE WHEN ? IS NULL THEN balance_date ELSE ? END,"
+                    " credit_limit_cents = COALESCE(?, credit_limit_cents)"
+                    " WHERE account_id = (SELECT id FROM accounts WHERE plaid_account_id = ? AND item_id = ?)"
+                    " RETURNING id",
+                    (balance, balance, today, limit, plaid_id, item["id"])).fetchone()
+                if card is None:
+                    continue
+                updated += 1
+                if balance is not None:  # an old balance isn't a reading for today
+                    history.record_card(conn, card["id"], today)
     return {"updated": updated, "errors": errors}
 
 

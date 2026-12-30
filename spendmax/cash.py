@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import sqlite3
 
-from spendmax import tokens
+from spendmax import history, tokens
 from spendmax.db import get_setting, set_setting, transaction
 from spendmax.errors import UserError
 from spendmax.plaid_gateway import PlaidError
@@ -34,9 +34,15 @@ def refresh(conn: sqlite3.Connection, gateway, today: str | None = None) -> list
         except PlaidError as err:
             errors.append({"institution_name": item["institution_name"], "error": err.code})
             continue
-        conn.executemany(
-            "UPDATE accounts SET balance_cents = ?, balance_date = ? WHERE plaid_account_id = ? AND item_id = ?",
-            [(cents, today, plaid_id, item["id"]) for plaid_id, cents in balances.items() if cents is not None])
+        with transaction(conn):
+            for plaid_id, cents in balances.items():
+                if cents is None:
+                    continue
+                account = conn.execute(
+                    "UPDATE accounts SET balance_cents = ?, balance_date = ? WHERE plaid_account_id = ? AND item_id = ?"
+                    " RETURNING id", (cents, today, plaid_id, item["id"])).fetchone()
+                if account is not None:
+                    history.record_account(conn, account["id"], today)
     return errors
 
 

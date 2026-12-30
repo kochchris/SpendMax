@@ -79,7 +79,7 @@ function renderCard(card) {
   acct.onchange = () => call(`/api/cards/${card.id}`, { method: "PATCH",
     body: acct.value ? { account_id: Number(acct.value) } : { unlink_account: true } }, "Saved").catch(() => {});
   const del = el("button", { className: "danger", textContent: "Delete card" });
-  del.onclick = () => { if (confirm(`Delete ${card.name} and its rules?`)) call(`/api/cards/${card.id}`, { method: "DELETE" }, "Card deleted").catch(() => {}); };
+  del.onclick = () => { if (confirm(`Delete ${card.name}, its rules and its balance history?`)) call(`/api/cards/${card.id}`, { method: "DELETE" }, "Card deleted").catch(() => {}); };
 
   const rules = el("ul");
   if (!card.rules.length) rules.append(el("li", { className: "muted", textContent: "No rules: earns 1x on everything." }));
@@ -99,7 +99,41 @@ function renderCard(card) {
   ]);
 }
 
+let shownCard = "";  // which line the chart shows; "" = all cards
+
+function renderHistory(h) {
+  const box = document.getElementById("history");
+  if (!h.starts) { box.replaceChildren(); return; }
+  const chart = el("div");
+  const pick = el("select", { ariaLabel: "Card to show" }, [el("option", { value: "", textContent: "Total debt" }),
+    ...h.cards.map((c) => el("option", { value: String(c.card_id), textContent: c.name }))]);
+  const draw = () => {
+    shownCard = pick.value;
+    const card = h.cards.find((c) => String(c.card_id) === shownCard);
+    const points = card ? card.points : h.total;
+    chart.replaceChildren(points.length ? balanceChart(points, card ? card.name : "Total debt")
+      : el("p", { className: "muted", textContent: `No balances saved in the last ${h.days} days.` }));
+  };
+  pick.value = h.cards.some((c) => String(c.card_id) === shownCard) ? shownCard : "";
+  pick.onchange = draw;
+  draw();
+  const missing = h.not_counted.length ? ` The total leaves out ${h.not_counted.join(", ")}: no balance yet.` : "";
+  box.replaceChildren(el("div", { className: "card" }, [
+    el("div", { className: "toolbar" }, [el("h2", { textContent: "Balance history" }), el("span", { className: "grow" }), pick]),
+    chart,
+    el("p", { className: "muted", style: "margin-bottom:0", textContent: `History starts ${longDate(h.starts)}. One balance per card per day.${missing}` }),
+  ]));
+}
+
+function longDate(iso) { return `${shortDate(iso)}, ${iso.slice(0, 4)}`; }
+
+async function loadHistory() {
+  try { renderHistory(await api("/api/history?days=90")); }
+  catch (e) { toast(e.message, true); }
+}
+
 async function load() {
+  loadHistory();
   try {
     const [{ cards, accounts: accts }, { plaid_categories }] = await Promise.all([api("/api/cards"), api("/api/rules")]);
     accounts = accts;

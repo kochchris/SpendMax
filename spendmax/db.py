@@ -207,6 +207,30 @@ MIGRATIONS: list[str] = [
     ALTER TABLE bills ADD COLUMN amount_source TEXT NOT NULL DEFAULT 'manual'
         CHECK (amount_source = 'manual' OR (amount_source = 'current' AND payment_type = 'statement'));
     """,
+    # 11: one balance per account and per card per day (history.py). Today's
+    # balances become the first day: nothing earlier was kept, so nothing earlier
+    # is made up.
+    """
+    CREATE TABLE balance_snapshots (
+        id                 INTEGER PRIMARY KEY,
+        date               TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        kind               TEXT NOT NULL CHECK (kind IN ('account', 'card')),
+        account_id         INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+        card_id            INTEGER REFERENCES cards(id) ON DELETE CASCADE,
+        balance_cents      INTEGER NOT NULL,
+        credit_limit_cents INTEGER,
+        CHECK ((kind = 'account') = (account_id IS NOT NULL)),
+        CHECK ((kind = 'card') = (card_id IS NOT NULL)),
+        UNIQUE (date, account_id),
+        UNIQUE (date, card_id)
+    ) STRICT;
+    CREATE INDEX balance_snapshots_date ON balance_snapshots(date);
+
+    INSERT INTO balance_snapshots (date, kind, account_id, balance_cents)
+        SELECT date('now', 'localtime'), 'account', id, balance_cents FROM accounts WHERE balance_cents IS NOT NULL;
+    INSERT INTO balance_snapshots (date, kind, card_id, balance_cents, credit_limit_cents)
+        SELECT date('now', 'localtime'), 'card', id, balance_cents, credit_limit_cents FROM cards WHERE balance_cents IS NOT NULL;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
