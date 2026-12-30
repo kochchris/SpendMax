@@ -59,10 +59,13 @@ function detailsRow(card) {
   const balance = card.account_id
     ? el("span", { textContent: `Balance ${card.balance_cents === null ? "unknown" : `${money(card.balance_cents)} (checked ${shortDate(card.balance_date)})`}` })
     : field("Balance $", "balance", text(card.balance_cents));
+  const promoFlag = el("input", { type: "checkbox", checked: Boolean(card.promo_excludes_purchases) });
+  promoFlag.onchange = () => save({ promo_excludes_purchases: promoFlag.checked });
   return el("div", { className: "row" }, [balance,
     field("Limit $", "credit_limit", text(card.credit_limit_cents)),
     field("APR %", "apr", text(card.apr_x100), { style: "width:5rem" }),
     field("0% promo ends", "promo_end_date", card.promo_end_date || "", { type: "date", className: "" }),
+    ...(card.promo_end_date || card.promo_excludes_purchases ? [el("label", { className: "row", title: "Tick this until you've checked the offer's terms: the card lookup then stops recommending it" }, [promoFlag, "Promo may not cover purchases"])] : []),
     el("label", {}, ["Charging interest? ", interest]),
     el("span", { className: card.accruing_interest ? "neg" : "muted", textContent: card.interest_reason })]);
 }

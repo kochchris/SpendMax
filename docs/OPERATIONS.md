@@ -49,6 +49,10 @@ web UI on `127.0.0.1`.
 - **Cards and Rewards:** describe each card's earning rules (bonus
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
+  Cards that are charging you interest, don't have enough credit left for the
+  purchase, or have a 0% offer you flagged as maybe not covering purchases are
+  ranked last and never called best. The monthly "best possible" leaves out
+  cards charging interest or flagged, and shows the every-card figure beside it.
   Cards that are charging you interest are ranked last.
 - **Tax set-aside:** 20% of delivery income, before gas, against the tax vault
   you pick under Settings, and how much to move. Each tax year is separate, and

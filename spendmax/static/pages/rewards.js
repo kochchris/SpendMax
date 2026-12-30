@@ -82,8 +82,11 @@ async function rankCards(e) {
     const sub = (textContent, cls = "") => el("div", { className: `sub ${cls}`, textContent });
     ranking.forEach((r, i) => body.append(el("tr", {}, [
       el("td", {}, [el("span", { textContent: r.card_name }),
-        ...(i === 0 && !r.accruing_interest ? [" ", el("span", { className: "tag", textContent: "best" })] : []),
+        ...(i === 0 && !r.avoid.length ? [" ", el("span", { className: "tag", textContent: "best" })] : []),
         r.accruing_interest ? sub(`Interest outweighs rewards (${r.interest_reason})`, "neg") : sub(r.interest_reason),
+        ...(r.avoid.includes("promo") ? [sub("Its 0% offer may not cover purchases. Check the terms first", "neg")] : []),
+        ...(r.avoid.includes("credit") ? [sub(`Not enough credit: ${money(Math.max(0, r.available_cents))} left`, "neg")]
+          : r.available_cents === null ? [sub("Available credit unknown")] : []),
         ...(r.to_confirm ? [sub(`Confirm: ${r.to_confirm}`)] : [])]),
       el("td", { textContent: `${r.math.length > 1 ? `(${math(r)})` : math(r)} × ${r.cents_per_point_x100 / 100}¢` }),
       el("td", { className: "num", textContent: `${(r.return_bps / 100).toFixed(2)}%` }),
@@ -112,6 +115,10 @@ async function loadReport() {
       stat("Best possible", r.optimal_cents), stat("Left on the table", r.missed_cents, r.missed_cents ? "neg" : "muted"),
     ]));
 
+    if (r.avoided.length) box.append(el("div", { className: "notice" }, [
+      el("div", { textContent: `Best possible leaves out ${r.avoided.map((a) => `${a.card_name}: ${a.reason}`).join("; ")}.` }),
+      el("div", { className: "sub", textContent: `Counting every card, you'd have left ${money(r.missed_any_cents)} on the table. Don't chase it: interest on a carried balance costs more than rewards earn.` })]));
+
     const cardRows = r.cards.map((c) => el("tr", {}, [el("td", { textContent: c.card_name }),
       el("td", { className: "num", textContent: money(c.spend_cents) }), el("td", { className: "num", textContent: money(c.earned_cents) })]));
     box.append(panel([
@@ -120,7 +127,7 @@ async function loadReport() {
     ]));
 
     box.append(el("h2", { textContent: "Biggest missed rewards" }));
-    if (!r.top_missed.length) { box.append(el("p", { className: "muted", textContent: "Nothing missed this month. Every purchase went on the best card." })); return; }
+    if (!r.top_missed.length) { box.append(el("p", { className: "muted", textContent: "Nothing missed this month among the cards worth using." })); return; }
     const rows = r.top_missed.map((l) => el("tr", {}, [
       el("td", { className: "nowrap muted", textContent: shortDate(l.date), title: l.date }),
       el("td", {}, [el("div", { textContent: l.name }), el("div", { className: "sub", textContent: plaidLabel(l.plaid_category) })]),

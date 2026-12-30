@@ -44,6 +44,7 @@ class CardPatch(BaseModel):
     balance: str | None = Field(default=None, max_length=20)
     promo_end_date: str | None = Field(default=None, max_length=10)
     interest: Literal["auto", "yes", "no"] | None = None
+    promo_excludes_purchases: bool | None = None
     confirmed: bool = False
 
 
@@ -102,6 +103,8 @@ def patch_card(card_id: int, body: CardPatch, conn=Depends(get_conn)) -> dict:
         fields["balance_date"] = dt.date.today().isoformat() if body.balance.strip() else None
     if body.promo_end_date is not None:
         fields["promo_end_date"] = body.promo_end_date.strip() or None
+    if body.promo_excludes_purchases is not None:
+        fields["promo_excludes_purchases"] = int(body.promo_excludes_purchases)
     if body.interest is not None:
         fields["interest_override"] = {"auto": None, "yes": 1, "no": 0}[body.interest]
     if body.confirmed:
