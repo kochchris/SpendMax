@@ -7,6 +7,7 @@ const NAV = [
   ["/spending", "Spending", "M10 3v7l5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z"],
   ["/transactions", "Transactions", "M4 6h12M4 10h12M4 14h8"],
   ["/cards", "Cards", "M3 5.5h14v9H3ZM3 8.5h14M5.5 12h3"],
+  ["/debt", "Debt", "M3.5 5.5 8 10l3-3 5.5 6.5M16.5 9.5v4h-4"],
   ["/rewards", "Rewards", "m10 3 2.1 4.4 4.9.6-3.6 3.3.9 4.8-4.3-2.4-4.3 2.4.9-4.8L3 8l4.9-.6Z"],
   "Setup",
   ["/categories", "Categories", "M3.5 3.5h6l7 7-6 6-7-7ZM6.8 6.8h.01"],
@@ -253,6 +254,6 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").cat
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  const typing = document.activeElement?.matches("input, select");
+  const typing = document.activeElement?.matches("input, select, textarea");
   if (matchMedia("(display-mode: standalone)").matches && !typing && hiddenAt && Date.now() - hiddenAt > 5 * 60000) location.reload();
 });

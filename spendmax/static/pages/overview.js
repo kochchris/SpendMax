@@ -1,7 +1,7 @@
 let month = currentMonthParam();
 let loadId = 0;  // only the newest load may draw
 let cards = [];
-const open = { bills: false, choices: false };  // which editors stay open when the page redraws
+const open = { bills: false, choices: false, debt: false };  // which editors stay open when the page redraws
 const content = document.getElementById("content");
 
 async function load() {
@@ -45,7 +45,7 @@ function render(o) {
     heroCard(o),
     el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery)]),
     el("div", { className: "grid" }, [
-      el("div", {}, [dueCard(o), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices)])])]),
+      el("div", {}, [dueCard(o), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices), debtPlanEditor(o.debt_plan, o.loans)])])]),
       el("div", {}, [card("Spending by category",
         [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month."),
           el("p", { style: "margin-bottom:0" }, [el("a", { href: `/spending?month=${month}`, textContent: "Compare with last month →" })])],
@@ -220,6 +220,30 @@ function choicesEditor(c) {
       buffer_account_id: buffer.value ? Number(buffer.value) : null, delivery_category_id: delivery.value ? Number(delivery.value) : null });
   };
   return editor("choices", "What counts as cash, buffer and delivery income", [form]);
+}
+
+// --- what the Debt page counts down to, and its payoff order ---
+
+function loanAprInput(loan) {
+  const input = el("input", { className: "money", style: "width:5.5rem", inputMode: "decimal", placeholder: "unknown",
+    value: loan.apr_x100 === null ? "" : String(loan.apr_x100 / 100) });
+  input.onchange = () => save(`/api/loans/${loan.id}/apr`, "PUT", { apr: input.value });
+  return el("label", { className: "row", style: "margin-top:.5rem" }, [el("span", { className: "grow", textContent: `${loan.name} APR` }), input, "%"]);
+}
+
+function debtPlanEditor(plan, loans) {
+  const date = el("input", { type: "date", value: plan.decision_date, required: true });
+  const steps = el("textarea", { value: plan.payoff_queue, rows: 5, maxLength: 1000, required: true, style: "width:100%" });
+  const form = el("form", {}, [
+    el("p", {}, [el("label", { className: "row" }, ["Refinance decision date", date])]),
+    el("label", {}, ["Payoff order, one step per line", steps]),
+    el("p", { className: "sub", textContent: "Use: buffer · under 89%: Card A, Card B · a card's name, to pay it off · highest APR" }),
+    el("button", { className: "primary", textContent: "Save" })]);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    save("/api/debt-plan", "PUT", { decision_date: date.value, payoff_queue: steps.value });
+  };
+  return editor("debt", "Debt page: loan APR, decision date and payoff order", [...loans.map(loanAprInput), form]);
 }
 
 document.getElementById("sync").addEventListener("click", async (e) => { await syncNow(e.target); load(); });
