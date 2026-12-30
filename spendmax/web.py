@@ -31,6 +31,7 @@ log = logging.getLogger("spendmax.web")
 STATIC_DIR = Path(__file__).parent / "static"
 PAGES = {"/": "overview.html", "/spending": "spending.html", "/transactions": "transactions.html",
          "/categories": "categories.html", "/rules": "rules.html", "/cards": "cards.html",
+         "/debt": "debt.html",
          "/rewards": "rewards.html", "/link": "link.html"}
 
 # Pages may load only SpendMax's own files, and no site may embed them. Inline
@@ -113,6 +114,7 @@ def _item_json(item: link.LinkedItem) -> dict:
 # --- app -----------------------------------------------------------------
 
 def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox", phone: Phone | None = None) -> FastAPI:
+    from spendmax.routes_debt import router as debt_router
     from spendmax.routes_overview import router as overview_router
     from spendmax.routes_rewards import router as rewards_router
     from spendmax.routes_rules import router as rules_router
@@ -180,6 +182,7 @@ def create_app(gateway, db_path: str | Path, plaid_env: str = "sandbox", phone: 
     app.include_router(spending_router)
     app.include_router(rewards_router)
     app.include_router(rules_router)
+    app.include_router(debt_router)
     return app
 
 

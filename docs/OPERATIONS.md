@@ -42,8 +42,15 @@ web UI on `127.0.0.1`.
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
   Cards that are charging you interest are ranked last.
+- **Debt:** total card and loan debt, card utilization, estimated interest a
+  month (balance × APR ÷ 12), what gets each card under 89%, 50% and 30%, when
+  0% offers end, and days until a refinance decision. The page only reads saved
+  data. Anything missing a balance, limit or APR is named, never guessed. Loans
+  always show "APR unknown". Unlinked cards are marked manual, and any balance
+  over 14 days old is flagged. The decision date and your payoff order are in
+  the Overview's Settings, on the Mac.
 - **Balance history:** each refresh saves one balance per account and card per
-  day, and the Cards page charts the last 90 days: cards, loans and the two
+  day, and the Cards and Debt pages chart the last 90 days: cards, loans and the two
   together. History starts the day you upgrade to schema v11 (for a loan, the
   first sync after that). The total uses the last known balance on days a bank
   didn't answer, and names any card with no balance at all. Deleting a card
@@ -201,6 +208,7 @@ spendmax/
   bills.py          monthly bills and what's due soon
   rewards.py        reward engine, best card, monthly report
   card_balances.py  card balances and which cards are charging interest
+  debt.py           what the Debt page shows, and its payoff order
   history.py        daily balance snapshots, and debt over time
   seed_cards.py     add cards from a JSON file
   overview.py       everything the Overview page shows

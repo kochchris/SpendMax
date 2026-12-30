@@ -31,7 +31,8 @@ The Overview page shows:
 
 It also shows how long ago the banks last synced, and warns when that is over a
 day or a sync failed. Both targets can be edited. Other pages handle transactions, categories,
-merchant rules, and which credit card earns the most on a purchase.
+merchant rules, which credit card earns the most on a purchase, and total debt
+with utilization, interest and 0% offer deadlines.
 
 **Spending** compares categories with last month:
 

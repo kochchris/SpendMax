@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import sqlite3
 
-from spendmax import bills, cash, spending
+from spendmax import bills, cash, debt, spending
 
 
 def safe_to_spend(cash_cents: int | None, must_pay_cents: int) -> int | None:
@@ -32,4 +32,5 @@ def overview(conn: sqlite3.Connection, month: str, today: dt.date | None = None)
         "categories": [c for c in spending.by_category(conn, month) if c["cents"] > 0],
         "uncategorized": spending.uncategorized(conn, month),
         "choices": cash.choices(conn),
+        "debt_plan": debt.plan(conn),
     }
