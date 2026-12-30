@@ -231,6 +231,10 @@ MIGRATIONS: list[str] = [
     INSERT INTO balance_snapshots (date, kind, card_id, balance_cents, credit_limit_cents)
         SELECT date('now', 'localtime'), 'card', id, balance_cents, credit_limit_cents FROM cards WHERE balance_cents IS NOT NULL;
     """,
+    # 12: a loan's APR, typed by hand, as percent x100 like cards. NULL = unknown.
+    """
+    ALTER TABLE accounts ADD COLUMN apr_x100 INTEGER CHECK (apr_x100 BETWEEN 0 AND 10000);
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

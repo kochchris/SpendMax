@@ -4,11 +4,12 @@ import datetime as dt
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
 from spendmax import cash, db, debt, history, link, rewards
-from spendmax.errors import UserError
+from spendmax.errors import NotFound, UserError
 from spendmax.plaid_gateway import AccountInfo
 from spendmax.web import STATIC_DIR, create_app
 from tests.fakes import ACCOUNTS, FakeGateway
@@ -144,6 +145,54 @@ class ReportTests(DebtCase):
         self.assertEqual(got["Never"], (True, None, False))
 
 
+class LoanAprTests(DebtCase):
+    def setUp(self):
+        super().setUp()
+        self.loan(1200000)
+        self.card("Card", 120000, apr_x100=2400)
+
+    def test_typed_apr_is_used_in_the_estimate_and_the_sort(self):
+        self.assertEqual(self.report()["interest"], {"cents": 2400, "unknown": ["Fake Loan"]})
+        debt.set_loan_apr(self.conn, self.ids["loan"], 1000)
+        r = self.report()
+        self.assertEqual(r["interest"], {"cents": 12400, "unknown": []})  # $12,000 at 10% is $100 a month
+        self.assertEqual([(d["name"], d["rate_x100"]) for d in r["debts"]], [("Card", 2400), ("Fake Loan", 1000)])
+        self.assertEqual(r["total"]["cents"], 1320000)
+        debt.set_loan_apr(self.conn, self.ids["loan"], None)
+        self.assertEqual(self.report()["interest"]["unknown"], ["Fake Loan"])
+
+    def test_apr_survives_a_sync(self):
+        debt.set_loan_apr(self.conn, self.ids["loan"], 1000)
+        link.upsert_accounts(self.conn, 1, [AccountInfo("acct-loan", "Renamed Loan", None, "loan", "consumer")])
+        self.assertEqual(self.row("Renamed Loan")["apr_x100"], 1000)
+
+    def test_only_loans_and_sensible_rates(self):
+        for apr in (-1, 10001):
+            with self.assertRaises(UserError):
+                debt.set_loan_apr(self.conn, self.ids["loan"], apr)
+        for account_id in (self.ids["depository"], 999):
+            with self.assertRaises(NotFound):
+                debt.set_loan_apr(self.conn, account_id, 1000)
+
+    def test_highest_apr_step_is_about_cards(self):
+        debt.set_loan_apr(self.conn, self.ids["loan"], 9900)
+        self.assertEqual(self.report()["queue"][-1]["parts"][0]["name"], "Card")
+
+    def test_v11_database_upgrades_with_the_apr_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old.db"
+            with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:11]), mock.patch.object(db, "SCHEMA_VERSION", 11):
+                conn = db.init_db(path)
+                link.save_item(conn, FakeGateway(accounts=[AccountInfo("l", "Old Loan", None, "loan", "consumer")]), "p")
+                conn.execute("UPDATE accounts SET balance_cents = 5000")
+                history.record_account(conn, 1, "2026-12-19")
+                conn.close()
+            conn = db.init_db(path)
+            self.addCleanup(conn.close)
+            self.assertEqual(debt.loans(conn), [{"id": 1, "name": "Old Loan", "apr_x100": None}])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM balance_snapshots").fetchone()[0], 1)
+
+
 class PlanTests(DebtCase):
     QUEUE = "buffer\nunder 89%: Fake A, Fake B\nFake C\nhighest APR"
 
@@ -162,7 +211,7 @@ class PlanTests(DebtCase):
         debt.save_plan(self.conn, "2027-02-01", self.QUEUE)
         q = self.report()["queue"]
         self.assertEqual([(s["label"], s["cents"], s["done"]) for s in q],
-                         [("Fill the buffer", 30000, False), ("Get under 89%", 601, False), ("Pay off", 40000, False), ("Then the highest APR", 100, False)])
+                         [("Fill the buffer", 30000, False), ("Get under 89%", 601, False), ("Pay off", 40000, False), ("Then the highest-APR card", 100, False)])
         self.assertEqual(q[1]["parts"], [{"name": "Fake A", "cents": 601}, {"name": "Fake B", "cents": 0}])
         self.assertEqual(q[3]["parts"][0]["name"], "Fake B")  # Fake C is already paid off by then
         self.assertIn("1 card with a balance has no APR", q[3]["note"])
@@ -227,6 +276,21 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.put("/api/debt-plan", json=body).status_code, 200)
         self.assertEqual(self.client.get("/api/overview/2026-12").json()["debt_plan"], body)
         self.assertEqual(self.client.get("/api/debt").json()["queue"][0]["parts"], [{"name": "Fake Manual", "cents": 2001}])
+
+    def test_loan_apr_is_typed_on_the_mac_only(self):
+        conn = db.connect(self.path)
+        link.save_item(conn, FakeGateway(accounts=[AccountInfo("l", "Fake Loan", None, "loan", "consumer")]), "p")
+        conn.close()
+        url = "/api/loans/1/apr"
+        shown = lambda: self.client.get("/api/overview/2026-12").json()["loans"][0]["apr_x100"]
+        self.assertEqual(self.client.put(url, json={"apr": "9.99"}, headers=VIA).status_code, 403)
+        self.assertIsNone(shown())
+        self.assertEqual(self.client.put(url, json={"apr": "9.99"}).status_code, 200)
+        self.assertEqual(shown(), 999)
+        for bad in ("150", "-1", "abc"):
+            self.assertEqual(self.client.put(url, json={"apr": bad}).status_code, 400, bad)
+        self.client.put(url, json={"apr": ""})
+        self.assertIsNone(shown())
 
 
 if __name__ == "__main__":

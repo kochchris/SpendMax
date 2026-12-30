@@ -33,4 +33,5 @@ def overview(conn: sqlite3.Connection, month: str, today: dt.date | None = None)
         "uncategorized": spending.uncategorized(conn, month),
         "choices": cash.choices(conn),
         "debt_plan": debt.plan(conn),
+        "loans": debt.loans(conn),
     }

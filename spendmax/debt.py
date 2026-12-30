@@ -13,7 +13,7 @@ import sqlite3
 
 from spendmax import cash
 from spendmax.db import get_setting, set_setting, transaction
-from spendmax.errors import UserError
+from spendmax.errors import NotFound, UserError
 
 THRESHOLDS = (89, 50, 30)  # utilization lines, in percent
 STALE_AFTER_DAYS = 14
@@ -70,7 +70,7 @@ def _load(conn: sqlite3.Connection, today: dt.date) -> list[dict]:
     rows = conn.execute(
         "SELECT 'card' AS kind, id, name, account_id IS NOT NULL AS linked, balance_cents, balance_date,"
         " credit_limit_cents, apr_x100, promo_end_date FROM cards"
-        " UNION ALL SELECT 'loan', id, name, 1, balance_cents, balance_date, NULL, NULL, NULL"
+        " UNION ALL SELECT 'loan', id, name, 1, balance_cents, balance_date, NULL, apr_x100, NULL"
         " FROM accounts WHERE type = 'loan'")
     return sorted((_debt(r, today) for r in rows), key=lambda d: (
         d["balance_cents"] is None, d["rate_x100"] is None, -(d["rate_x100"] or 0), -(d["balance_cents"] or 0), d["name"]))
@@ -100,6 +100,20 @@ def _promos(debts: list[dict], today: dt.date) -> list[dict]:
                     "apr_after_x100": d["apr_x100"], "days_left": (dt.date.fromisoformat(d["promo_end_date"]) - today).days}
                    for d in debts if d["promo_end_date"] and (d["balance_cents"] is None or d["balance_cents"] > 0)),
                   key=lambda p: (p["date"], p["name"]))
+
+
+# --- a loan's APR: no bank reports it, so you type it ---------------------
+
+def loans(conn: sqlite3.Connection) -> list[dict]:
+    return [dict(r) for r in conn.execute("SELECT id, name, apr_x100 FROM accounts WHERE type = 'loan' ORDER BY name, id")]
+
+
+def set_loan_apr(conn: sqlite3.Connection, account_id: int, apr_x100: int | None) -> None:
+    """None clears it back to unknown."""
+    if apr_x100 is not None and not 0 <= apr_x100 <= 10000:
+        raise UserError("APR must be between 0 and 100%")
+    if not conn.execute("UPDATE accounts SET apr_x100 = ? WHERE id = ? AND type = 'loan'", (apr_x100, account_id)).rowcount:
+        raise NotFound(f"loan {account_id}")
 
 
 # --- the plan: a decision date and a payoff order --------------------------
@@ -154,7 +168,7 @@ def _queue(text: str, debts: list[dict], buffer: dict) -> list[dict]:
             cents = None if buffer["cents"] is None else max(0, buffer["target_cents"] - buffer["cents"])
             parts = [{"name": "Buffer", "cents": cents}]
         elif step["kind"] == "highest apr":
-            label = "Then the highest APR"
+            label = "Then the highest-APR card"
             owing = [d for d in debts if d["kind"] == "card" and (d["balance_cents"] or 0) > 0 and d["name"].casefold() not in paid_first]
             rated = [d for d in owing if d["rate_x100"]]
             unknown = sum(d["rate_x100"] is None for d in owing)

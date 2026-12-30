@@ -45,9 +45,9 @@ web UI on `127.0.0.1`.
 - **Debt:** total card and loan debt, card utilization, estimated interest a
   month (balance × APR ÷ 12), what gets each card under 89%, 50% and 30%, when
   0% offers end, and days until a refinance decision. The page only reads saved
-  data. Anything missing a balance, limit or APR is named, never guessed. Loans
-  always show "APR unknown". Unlinked cards are marked manual, and any balance
-  over 14 days old is flagged. The decision date and your payoff order are in
+  data. Anything missing a balance, limit or APR is named, never guessed. No
+  bank reports a loan's APR here, so you type it. Unlinked cards are marked manual, and any balance
+  over 14 days old is flagged. Loan APRs, the decision date and your payoff order are in
   the Overview's Settings, on the Mac.
 - **Balance history:** each refresh saves one balance per account and card per
   day, and the Cards and Debt pages chart the last 90 days: cards, loans and the two

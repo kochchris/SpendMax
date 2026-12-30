@@ -45,7 +45,7 @@ function render(o) {
     heroCard(o),
     el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery)]),
     el("div", { className: "grid" }, [
-      el("div", {}, [dueCard(o), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices), debtPlanEditor(o.debt_plan)])])]),
+      el("div", {}, [dueCard(o), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices), debtPlanEditor(o.debt_plan, o.loans)])])]),
       el("div", {}, [card("Spending by category",
         [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month."),
           el("p", { style: "margin-bottom:0" }, [el("a", { href: `/spending?month=${month}`, textContent: "Compare with last month →" })])],
@@ -224,7 +224,14 @@ function choicesEditor(c) {
 
 // --- what the Debt page counts down to, and its payoff order ---
 
-function debtPlanEditor(plan) {
+function loanAprInput(loan) {
+  const input = el("input", { className: "money", style: "width:5.5rem", inputMode: "decimal", placeholder: "unknown",
+    value: loan.apr_x100 === null ? "" : String(loan.apr_x100 / 100) });
+  input.onchange = () => save(`/api/loans/${loan.id}/apr`, "PUT", { apr: input.value });
+  return el("label", { className: "row", style: "margin-top:.5rem" }, [el("span", { className: "grow", textContent: `${loan.name} APR` }), input, "%"]);
+}
+
+function debtPlanEditor(plan, loans) {
   const date = el("input", { type: "date", value: plan.decision_date, required: true });
   const steps = el("textarea", { value: plan.payoff_queue, rows: 5, maxLength: 1000, required: true, style: "width:100%" });
   const form = el("form", {}, [
@@ -236,7 +243,7 @@ function debtPlanEditor(plan) {
     e.preventDefault();
     save("/api/debt-plan", "PUT", { decision_date: date.value, payoff_queue: steps.value });
   };
-  return editor("debt", "Debt page: decision date and payoff order", [form]);
+  return editor("debt", "Debt page: loan APR, decision date and payoff order", [...loans.map(loanAprInput), form]);
 }
 
 document.getElementById("sync").addEventListener("click", async (e) => { await syncNow(e.target); load(); });
