@@ -294,8 +294,13 @@ def category_options(conn, date: str | None = None) -> dict[str, list[str]]:
 
 
 def _check_account(conn, account_id: int | None) -> None:
-    if account_id is not None and not conn.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
+    if account_id is None:
+        return
+    account = conn.execute("SELECT type FROM accounts WHERE id = ?", (account_id,)).fetchone()
+    if account is None:
         raise NotFound(f"account {account_id}")
+    if account["type"] == "loan":  # it's already counted as a loan in total debt
+        raise UserError("a loan can't be linked to a card")
 
 
 def _clean_date(text: str) -> str:
@@ -394,7 +399,7 @@ def delete_rule(conn, rule_id: int) -> None:
 
 
 def card_accounts(conn) -> list[dict]:
-    """Accounts a card can be linked to (credit accounts first)."""
+    """Accounts a card can be linked to (credit accounts first, never loans)."""
     return [dict(r) for r in conn.execute(
         "SELECT a.id, a.name, a.type, i.institution_name FROM accounts a JOIN plaid_items i ON i.id = a.item_id"
-        " ORDER BY a.type != 'credit', i.institution_name, a.name")]
+        " WHERE a.type != 'loan' ORDER BY a.type != 'credit', i.institution_name, a.name")]

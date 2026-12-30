@@ -9,7 +9,8 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from spendmax import db, history, link, rewards, sync, tokens
+from spendmax import cash, db, history, link, rewards, sync, tokens
+from spendmax.errors import UserError
 from spendmax.plaid_gateway import AccountInfo, PlaidError
 from spendmax.web import create_app
 from tests.fakes import ACCOUNTS, FakeGateway
@@ -62,7 +63,7 @@ class RefreshTests(unittest.TestCase):
                 raise PlaidError("ITEM_LOGIN_REQUIRED")
             return {"acct-cc2": (4200, 9000)}
         self.gw.get_card_balances = balances
-        self.gw.get_cash_balances = mock.Mock(side_effect=PlaidError("ITEM_LOGIN_REQUIRED"))
+        self.gw.get_account_balances = mock.Mock(side_effect=PlaidError("ITEM_LOGIN_REQUIRED"))
         with self.assertLogs("spendmax.card_balances"):
             self.assertEqual(len(sync.refresh_balances(self.conn, self.gw)), 1)
         self.assertEqual([s[1:] for s in snapshots(self.conn)], [("card", None, good, 4200, 9000)])
@@ -107,7 +108,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.totals(), [(DAY1, 15000, 2), (DAY2, 14000, 2), (DAY3, 13000, 2)])
         report = history.report(self.conn, 90, TODAY)
         self.assertEqual([[p["date"] for p in c["points"]] for c in report["cards"]], [[DAY1, DAY2], [DAY1, DAY3]])
-        self.assertEqual((report["starts"], report["not_counted"]), (DAY1, ["C"]))
+        self.assertEqual((report["starts"], report["not_counted"]), (DAY1, {"cards": ["C"], "loans": []}))
 
     def test_window_drops_old_points_but_not_what_they_say_is_owed(self):
         self.save(self.a, DAY1, 10000)
@@ -125,6 +126,68 @@ class ReportTests(unittest.TestCase):
         self.conn.execute("UPDATE accounts SET balance_cents = 99999 WHERE id = 1")
         history.record_account(self.conn, 1, DAY1)
         self.assertEqual(self.totals(), [])
+
+
+class LoanTests(unittest.TestCase):
+    """One bank with checking, a card and a loan, like a real one."""
+
+    def setUp(self):
+        self.conn = db.init_db(":memory:")
+        self.addCleanup(self.conn.close)
+        self.gw = FakeGateway(accounts=[*ACCOUNTS, AccountInfo("acct-loan", "Fake Loan", None, "loan", "consumer")])
+        link.save_item(self.conn, self.gw, "public-1")
+        self.ids = {r["type"]: r["id"] for r in self.conn.execute("SELECT id, type FROM accounts")}
+        rewards.create_card(self.conn, "Fake Card", account_id=self.ids["credit"])
+        self.gw.cash = {"acct-chk": 100000, "acct-loan": 700000}
+        self.gw.balances = {"acct-cc": (30000, 90000)}
+
+    def report(self):
+        return history.report(self.conn, 90)
+
+    def test_total_is_cards_plus_loan_exactly_once(self):
+        for _ in range(3):  # syncing again the same day adds nothing
+            sync.refresh_balances(self.conn, self.gw)
+        [point] = self.report()["total"]
+        self.assertEqual((point["cards_cents"], point["loans_cents"], point["balance_cents"]), (30000, 700000, 730000))
+        self.assertEqual((point["cards"], point["loans"]), (1, 1))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM balance_snapshots WHERE account_id = ?", (self.ids["loan"],)).fetchone()[0], 1)
+
+    def test_loan_is_never_cash(self):
+        sync.refresh_balances(self.conn, self.gw)
+        self.assertEqual([a["id"] for a in cash.choices(self.conn)["accounts"]], [self.ids["depository"]])
+        for args in (([self.ids["loan"]], None, None), ([], self.ids["loan"], None)):
+            with self.assertRaises(UserError):
+                cash.choose(self.conn, *args)
+        # Even if a flag were set some other way, the loan stays out.
+        self.conn.execute("UPDATE accounts SET counts_as_cash = 1, is_buffer = (type = 'loan')")
+        now = cash.summary(self.conn, dt.date.today())
+        self.assertEqual((now["cash"]["cents"], now["buffer"]["cents"]), (100000, None))
+
+    def test_loan_cannot_also_be_a_card(self):
+        self.assertNotIn(self.ids["loan"], [a["id"] for a in rewards.card_accounts(self.conn)])
+        with self.assertRaises(UserError):
+            rewards.create_card(self.conn, "Loan as card", account_id=self.ids["loan"])
+        with self.assertRaises(UserError):
+            rewards.update_card(self.conn, 1, account_id=self.ids["loan"])
+
+    def test_failed_bank_writes_no_loan_snapshot(self):
+        self.gw.balance_error = "ITEM_LOGIN_REQUIRED"
+        with self.assertLogs("spendmax.card_balances"):
+            sync.refresh_balances(self.conn, self.gw)
+        self.assertEqual(snapshots(self.conn), [])
+        self.assertEqual(self.report()["not_counted"], {"cards": ["Fake Card"], "loans": ["Fake Loan"]})
+
+    def test_loan_with_no_reading_yet_is_unknown_not_zero(self):
+        self.gw.cash = {"acct-loan": None}
+        sync.refresh_balances(self.conn, self.gw)
+        [point] = self.report()["total"]
+        self.assertEqual((point["loans_cents"], point["balance_cents"]), (None, 30000))
+        self.assertEqual(self.report()["not_counted"]["loans"], ["Fake Loan"])
+
+    def test_loan_bank_is_asked_no_more_often(self):
+        with mock.patch.object(self.gw, "get_account_balances", wraps=self.gw.get_account_balances) as asked:
+            cash.refresh(self.conn, self.gw)
+        self.assertEqual(asked.call_count, 1)
 
 
 class MigrationTests(unittest.TestCase):

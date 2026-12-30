@@ -177,11 +177,13 @@ class PlaidGateway:
         return {a.account_id: (_round_cents(a.balances.current), _round_cents(a.balances.limit))
                 for a in resp.accounts if str(a.type) == "credit"}
 
-    def get_cash_balances(self, access_token: str) -> dict[str, int | None]:
-        """Checking and savings only: plaid_account_id -> current balance in cents.
+    def get_account_balances(self, access_token: str) -> dict[str, int | None]:
+        """Checking, savings and loans: plaid_account_id -> current balance in cents.
+        For a loan that's what is still owed, as a positive number.
         Uses the free cached data, not the billed real-time Balance product."""
         resp = self._call(self._client.accounts.get, access_token=access_token)
-        return {a.account_id: _round_cents(a.balances.current) for a in resp.accounts if str(a.type) == "depository"}
+        return {a.account_id: _round_cents(a.balances.current) for a in resp.accounts
+                if str(a.type) in ("depository", "loan")}
 
     def sync_transactions(self, access_token: str, cursor: str | None) -> SyncPage:
         """One page of /transactions/sync. A None cursor starts from the beginning."""

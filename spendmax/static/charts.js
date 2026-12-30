@@ -102,50 +102,56 @@ function cashFlowChart(flow) {
   ]);
 }
 
-// One balance over time. points: [{date, balance_cents}], oldest first. Days are
-// spaced by date, so a gap in the readings looks like a gap.
-function balanceChart(points, label) {
+// Balances over time, on one dollar axis. points: [{date, ...}], oldest first;
+// series: [[key, name, color]], null where there's no value yet. Days are spaced
+// by date, so a gap in the readings looks like a gap.
+function balanceChart(points, series, label) {
   const H = 200, TOP = 8, BOTTOM = 24, LEFT = 52, RIGHT = 12;
   const plot = el("div", { className: "chart", style: `height:${H}px` });
   const tip = el("div", { className: "tip", hidden: true });
   const day = (iso) => Date.parse(iso) / 86400000;
-  const first = day(points[0].date), span = day(points.at(-1).date) - first;
+  const first = day(points[0].date), last = points.at(-1), span = day(last.date) - first;
+  const amount = (cents) => cents === null ? "none yet" : money(cents);
+  const swatch = (color) => el("i", { style: `background:${color}` });
 
   function draw() {
     const width = plot.clientWidth;
     if (!width) return;
-    const ticks = axisTicks(Math.max(0, ...points.map((p) => p.balance_cents)) / 100);
+    const ticks = axisTicks(Math.max(0, ...points.flatMap((p) => series.map(([key]) => p[key] ?? 0))) / 100);
     const top = ticks.at(-1);
     const y = (cents) => TOP + (H - TOP - BOTTOM) * (1 - Math.max(0, cents) / 100 / top);
     const x = (p) => LEFT + RIGHT + (width - LEFT - 2 * RIGHT) * (span ? (day(p.date) - first) / span : 0.5);
+    const dot = (p, key, color) => svg("circle", { cx: x(p), cy: y(p[key]), r: 4, style: `fill:${color};stroke:var(--surface);stroke-width:2;pointer-events:none` });
     const root = svg("svg", { height: H, viewBox: `0 0 ${width} ${H}`, role: "group", "aria-label": `${label} by day` });
     for (const t of ticks) {
       root.append(svg("line", { x1: LEFT, x2: width, y1: y(t * 100), y2: y(t * 100), style: `stroke:var(${t ? "--grid" : "--axis"})` }),
         svg("text", { x: LEFT - 8, y: y(t * 100) + 4, "text-anchor": "end" }, [axisLabel(t, top)]));
     }
-    root.append(svg("polyline", { points: points.map((p) => `${x(p)},${y(p.balance_cents)}`).join(" "),
-      style: "fill:none;stroke:var(--series-1);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;pointer-events:none" }));
-    const last = points.at(-1);
-    root.append(svg("circle", { cx: x(last), cy: y(last.balance_cents), r: 4, style: "fill:var(--series-1);stroke:var(--surface);stroke-width:2;pointer-events:none" }));
-    const marker = svg("circle", { r: 4, visibility: "hidden", style: "fill:var(--series-1);stroke:var(--surface);stroke-width:2;pointer-events:none" });
-
+    for (const [key, , color] of series) {
+      const known = points.filter((p) => p[key] !== null);
+      if (!known.length) continue;
+      root.append(svg("polyline", { points: known.map((p) => `${x(p)},${y(p[key])}`).join(" "),
+        style: `fill:none;stroke:${color};stroke-width:2;stroke-linejoin:round;stroke-linecap:round;pointer-events:none` }), dot(known.at(-1), key, color));
+    }
+    const markers = svg("g");
     points.forEach((p, i) => {  // each day answers for the space halfway to its neighbours
       const from = i ? (x(points[i - 1]) + x(p)) / 2 : LEFT;
       const to = i < points.length - 1 ? (x(p) + x(points[i + 1])) / 2 : width;
       const hit = svg("rect", { class: "band", x: from, y: 0, width: to - from, height: H - BOTTOM, tabindex: 0, role: "img",
-        "aria-label": `${shortDate(p.date)}: ${money(p.balance_cents)}` });
+        "aria-label": `${shortDate(p.date)}: ${series.map(([key, name]) => `${name} ${amount(p[key])}`).join(", ")}` });
       const show = () => {
-        tip.replaceChildren(el("div", { className: "muted", textContent: shortDate(p.date) }), el("b", { textContent: money(p.balance_cents) }));
+        tip.replaceChildren(el("div", { className: "muted", textContent: shortDate(p.date) }), ...series.map(([key, name, color]) =>
+          el("div", {}, [swatch(color), el("b", { textContent: amount(p[key]) }), el("span", { className: "muted", textContent: ` ${name}` })])));
         tip.hidden = false;
         tip.style.left = `${Math.max(0, Math.min(x(p) - tip.offsetWidth / 2, width - tip.offsetWidth))}px`;
-        marker.setAttribute("cx", x(p)); marker.setAttribute("cy", y(p.balance_cents)); marker.setAttribute("visibility", "visible");
+        markers.replaceChildren(...series.filter(([key]) => p[key] !== null).map(([key, , color]) => dot(p, key, color)));
       };
-      const hide = () => { tip.hidden = true; marker.setAttribute("visibility", "hidden"); };
+      const hide = () => { tip.hidden = true; markers.replaceChildren(); };
       for (const e of ["pointerenter", "focus"]) hit.addEventListener(e, show);
       for (const e of ["pointerleave", "blur"]) hit.addEventListener(e, hide);
       root.append(hit);
     });
-    root.append(marker);
+    root.append(markers);
     const ends = span ? [[points[0], "start"], [last, "end"]] : [[last, "middle"]];
     for (const [p, anchor] of ends) root.append(svg("text", { x: x(p), y: H - 6, "text-anchor": anchor }, [shortDate(p.date)]));
     tip.hidden = true;
@@ -156,8 +162,14 @@ function balanceChart(points, label) {
   new ResizeObserver(() => requestAnimationFrame(() => {
     if (plot.clientWidth !== drawnWidth) { drawnWidth = plot.clientWidth; draw(); }
   })).observe(plot);
-  return el("div", {}, [plot, dataTable(["Day", "Balance"], points.toReversed().map((p) => [shortDate(p.date), money(p.balance_cents)]))]);
+  return el("div", {}, [
+    ...(series.length > 1 ? [el("div", { className: "legend" }, series.map(([, name, color]) => el("span", {}, [swatch(color), name])))] : []),
+    plot,
+    dataTable(["Day", ...series.map(([, name]) => name)], points.toReversed().map((p) => [shortDate(p.date), ...series.map(([key]) => amount(p[key]))])),
+  ]);
 }
+
+const TOTAL_SERIES = [["balance_cents", "Total", "var(--ink)"], ["cards_cents", "Cards", "var(--series-1)"], ["loans_cents", "Loans", "var(--series-2)"]];
 
 // Ranked horizontal bars, every value labelled. rows: [{name, cents}], largest first.
 function rankedBars(rows, limit = 7) {

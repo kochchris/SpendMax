@@ -22,15 +22,16 @@ TARGETS = {"delivery_target_cents": 100000, "buffer_target_cents": 50000}
 # --- balances ------------------------------------------------------------
 
 def refresh(conn: sqlite3.Connection, gateway, today: str | None = None) -> list[dict]:
-    """Save every bank account's balance; returns the banks that failed."""
+    """Save the balance of every bank account and loan; returns the banks that failed.
+    A loan's balance is debt: it feeds the history, never the cash or buffer totals."""
     today = today or dt.date.today().isoformat()
     errors = []
     items = conn.execute(
         "SELECT DISTINCT i.id, i.institution_name, i.plaid_item_id FROM plaid_items i"
-        " JOIN accounts a ON a.item_id = i.id WHERE a.type = 'depository' ORDER BY i.id").fetchall()
+        " JOIN accounts a ON a.item_id = i.id WHERE a.type IN ('depository', 'loan') ORDER BY i.id").fetchall()
     for item in items:
         try:
-            balances = gateway.get_cash_balances(tokens.get(conn, item["plaid_item_id"]))
+            balances = gateway.get_account_balances(tokens.get(conn, item["plaid_item_id"]))
         except PlaidError as err:
             errors.append({"institution_name": item["institution_name"], "error": err.code})
             continue
@@ -112,7 +113,8 @@ def week_of(day: dt.date) -> tuple[dt.date, dt.date]:
 
 def summary(conn: sqlite3.Connection, today: dt.date) -> dict:
     def accounts(flag):
-        return conn.execute(f"SELECT name, balance_cents, balance_date FROM accounts WHERE {flag} = 1 ORDER BY id").fetchall()
+        return conn.execute(f"SELECT name, balance_cents, balance_date FROM accounts"
+                            f" WHERE {flag} = 1 AND type = 'depository' ORDER BY id").fetchall()
 
     targets = get_targets(conn)
     monday, sunday = week_of(today)

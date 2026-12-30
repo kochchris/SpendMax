@@ -209,7 +209,7 @@ MIGRATIONS: list[str] = [
     """,
     # 11: one balance per account and per card per day (history.py). Today's
     # balances become the first day: nothing earlier was kept, so nothing earlier
-    # is made up.
+    # is made up. A loan's balance was never stored, so it starts at the next sync.
     """
     CREATE TABLE balance_snapshots (
         id                 INTEGER PRIMARY KEY,
