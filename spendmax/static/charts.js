@@ -171,6 +171,67 @@ function balanceChart(points, series, label) {
 
 const TOTAL_SERIES = [["balance_cents", "Total", "var(--ink)"], ["cards_cents", "Cards", "var(--series-1)"], ["loans_cents", "Loans", "var(--series-2)"]];
 
+// Round axis steps covering min..max, zero included.
+function signedTicks(min, max) {
+  const span = max - min || 1;
+  const power = 10 ** Math.floor(Math.log10(span / 4));
+  const step = [1, 2, 5, 10].find((n) => n * power >= span / 4) * power;
+  const from = Math.floor(min / step), to = Math.ceil(max / step);
+  return Array.from({ length: to - from + 1 }, (_, i) => (from + i) * step);
+}
+
+// A running balance, one point per day, that can go below zero. It moves in steps
+// because nothing changes between bills. The lowest day is marked and named.
+function runningBalanceChart(points, low) {
+  const H = 240, TOP = 24, BOTTOM = 24, LEFT = 56, RIGHT = 12;
+  const plot = el("div", { className: "chart", style: `height:${H}px` });
+  const tip = el("div", { className: "tip", hidden: true });
+
+  function draw() {
+    const width = plot.clientWidth;
+    if (!width) return;
+    const cents = points.map((p) => p.balance_cents);
+    const ticks = signedTicks(Math.min(0, ...cents) / 100, Math.max(0, ...cents) / 100);
+    const min = ticks[0], max = ticks.at(-1), size = Math.max(Math.abs(min), max);
+    const y = (c) => TOP + (H - TOP - BOTTOM) * (1 - (c / 100 - min) / (max - min));
+    const step = (width - LEFT - RIGHT) / points.length;
+    const x = (i) => LEFT + step * i;
+    const root = svg("svg", { height: H, viewBox: `0 0 ${width} ${H}`, role: "group", "aria-label": "Estimated cash by day" });
+    for (const t of ticks) {
+      root.append(svg("line", { x1: LEFT, x2: width, y1: y(t * 100), y2: y(t * 100), style: `stroke:var(${t ? "--grid" : "--axis"})` }),
+        svg("text", { x: LEFT - 8, y: y(t * 100) + 4, "text-anchor": "end" }, [t < 0 ? `-${axisLabel(-t, size)}` : axisLabel(t, size)]));
+    }
+    root.append(svg("path", { d: `M${x(0)},${y(cents[0])}` + cents.map((c, i) => `V${y(c)}H${x(i + 1)}`).join(""),
+      style: "fill:none;stroke:var(--series-1);stroke-width:2;stroke-linejoin:round;pointer-events:none" }));
+    points.forEach((p, i) => {
+      const hit = svg("rect", { class: "band", x: x(i), y: TOP, width: step, height: H - TOP - BOTTOM, tabindex: 0, role: "img", "aria-label": `${shortDate(p.date)}: ${money(p.balance_cents)}` });
+      const show = () => {
+        tip.replaceChildren(el("div", { className: "muted", textContent: shortDate(p.date) }), el("b", { textContent: money(p.balance_cents) }));
+        tip.hidden = false;
+        tip.style.left = `${Math.max(0, Math.min(x(i) - tip.offsetWidth / 2, width - tip.offsetWidth))}px`;
+      };
+      for (const e of ["pointerenter", "focus"]) hit.addEventListener(e, show);
+      for (const e of ["pointerleave", "blur"]) hit.addEventListener(e, () => { tip.hidden = true; });
+      root.append(hit);
+    });
+    const at = points.findIndex((p) => p.date === low.date), cx = x(at + 0.5);
+    const side = cx > width * 0.7 ? "end" : cx < width * 0.3 ? "start" : "middle";
+    root.append(svg("circle", { cx, cy: y(low.balance_cents), r: 5, style: "fill:var(--critical);stroke:var(--surface);stroke-width:2;pointer-events:none" }),
+      svg("text", { x: cx, y: y(low.balance_cents) - 10, "text-anchor": side, style: "fill:var(--ink);font-weight:600;pointer-events:none;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round" }, [`Lowest: ${money(low.balance_cents)}, ${shortDate(low.date)}`]));
+    for (const [i, anchor] of [[0, "start"], [points.length - 1, "end"]]) {
+      root.append(svg("text", { x: i ? width - RIGHT : LEFT, y: H - 6, "text-anchor": anchor }, [shortDate(points[i].date)]));
+    }
+    tip.hidden = true;
+    plot.replaceChildren(root, tip);
+  }
+
+  let drawnWidth = 0;
+  new ResizeObserver(() => requestAnimationFrame(() => {
+    if (plot.clientWidth !== drawnWidth) { drawnWidth = plot.clientWidth; draw(); }
+  })).observe(plot);
+  return plot;
+}
+
 // Ranked horizontal bars, every value labelled. rows: [{name, cents}], largest first.
 function rankedBars(rows, limit = 7) {
   const shown = rows.length > limit + 1 ? rows.slice(0, limit) : rows;
