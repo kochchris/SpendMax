@@ -23,7 +23,7 @@ import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from spendmax.card_balances import interest_status, last_interest_dates
+from spendmax.card_balances import available_credit, interest_status, last_interest_dates, promo_may_exclude_purchases
 from spendmax.categories import known_plaid_categories
 from spendmax.errors import NotFound, UserError
 
@@ -176,8 +176,10 @@ def card_usage_to_date(cards, rules, purchases: list[Purchase]) -> Usage:
 
 def best_cards(conn, plaid_category: str | None, amount_cents: int = 10000,
                date: str | None = None) -> list[dict]:
-    """Every card ranked by what it would earn on this purchase today. Cards
-    charging interest go last: new purchases there cost more than they earn."""
+    """Every card ranked by what it would earn on this purchase today. Cards you
+    shouldn't use for it go below the rest: first those whose 0% offer may not
+    cover purchases, then those charging interest (new purchases cost more than
+    they earn), then those without enough credit left. `avoid` says which apply."""
     if amount_cents <= 0:
         raise UserError("amount must be positive")
     date = _clean_date(date) if date else dt.date.today().isoformat()
@@ -189,6 +191,11 @@ def best_cards(conn, plaid_category: str | None, amount_cents: int = 10000,
     for card in cards:
         accruing, why = interest_status(details[card.id], interest.get(card.account_id), date)
         e = earn(card, rules, plaid_category, date, amount_cents, usage, record=False)
+        available = available_credit(details[card.id])
+        avoid = [reason for reason, applies in (
+            ("credit", available is not None and amount_cents > available),
+            ("interest", accruing is True),
+            ("promo", promo_may_exclude_purchases(details[card.id], date))) if applies]
         ranked.append({
             "card_id": card.id, "card_name": card.name, "value_cents": e.value_cents,
             "value_e6": e.value_e6, "multiplier_x100": e.best_multiplier_x100,
@@ -198,15 +205,46 @@ def best_cards(conn, plaid_category: str | None, amount_cents: int = 10000,
             "math": [{"amount_cents": cents, "multiplier_x100": m} for cents, m in e.parts],
             "accruing_interest": accruing, "interest_reason": why,
             "to_confirm": details[card.id]["to_confirm"],
+            "available_cents": available, "avoid": avoid,
         })
-    return sorted(ranked, key=lambda r: (r["accruing_interest"] is True, -r["value_e6"]))
+    order = {"credit": 3, "interest": 2, "promo": 1}
+    return sorted(ranked, key=lambda r: (order[r["avoid"][0]] if r["avoid"] else 0, -r["value_e6"]))
 
 
 # --- monthly report: earned vs. best possible -----------------------------
 
+def _avoided(conn, cards: list[Card], date: str) -> dict[int, str]:
+    """Cards the report shouldn't hold up as the better choice: card id -> why."""
+    interest = last_interest_dates(conn, date)
+    out = {}
+    for r in conn.execute("SELECT * FROM cards"):
+        accruing, why = interest_status(r, interest.get(r["account_id"]), date)
+        if accruing:
+            out[r["id"]] = f"charging interest ({why})"
+        elif promo_may_exclude_purchases(r, date):
+            out[r["id"]] = "0% offer may not cover purchases"
+    return out
+
+
+def _best(cards: list[Card], rules: list[Rule], p: "Purchase", usage: Usage) -> tuple[Card | None, Earning]:
+    """The card that would have earned most on this purchase, counting it toward caps."""
+    best_card, best = None, Earning(0, 0, 0)
+    for c in cards:
+        e = earn(c, rules, p.plaid_category, p.date, p.amount_cents, usage, record=False)
+        if e.value_e6 > best.value_e6:
+            best_card, best = c, e
+    if best_card is not None:
+        earn(best_card, rules, p.plaid_category, p.date, p.amount_cents, usage)
+    return best_card, best
+
+
 def rewards_report(conn, month: str) -> dict:
     """Earned vs. optimal for one month. Caps are replayed from Jan 1 so
-    quarterly and yearly limits are honoured; only `month` is reported."""
+    quarterly and yearly limits are honoured; only `month` is reported.
+
+    Optimal leaves out cards that were charging interest (as of the month's end,
+    or today), since interest costs more than rewards earn. The `_any` figures
+    count every card, for comparison only."""
     from spendmax.spending import shift_month, validate_month
 
     validate_month(month)
@@ -215,27 +253,26 @@ def rewards_report(conn, month: str) -> dict:
     month_end = (dt.date.fromisoformat(shift_month(month, 1) + "-01") - dt.timedelta(days=1)).isoformat()
     purchases = load_purchases(conn, f"{month[:4]}-01-01", month_end)
 
-    actual_usage, best_usage = Usage(), Usage()
+    avoided = _avoided(conn, cards, min(month_end, dt.date.today().isoformat()))
+    usable = [c for c in cards if c.id not in avoided]
+
+    actual_usage, best_usage, any_usage = Usage(), Usage(), Usage()
     per_card = {c.id: {"card_id": c.id, "card_name": c.name, "spend_cents": 0, "earned_e6": 0} for c in cards}
-    earned_e6 = optimal_e6 = spend = 0
+    earned_e6 = optimal_e6 = optimal_any_e6 = spend = 0
     lines = []
     for p in purchases:
         used = by_account.get(p.account_id)
         actual = earn(used, rules, p.plaid_category, p.date, p.amount_cents, actual_usage) if used else Earning(0, 0, 0)
 
-        best_card, best = None, Earning(0, 0, 0)
-        for c in cards:
-            e = earn(c, rules, p.plaid_category, p.date, p.amount_cents, best_usage, record=False)
-            if e.value_e6 > best.value_e6:
-                best_card, best = c, e
-        if best_card is not None:
-            earn(best_card, rules, p.plaid_category, p.date, p.amount_cents, best_usage)  # record
+        best_card, best = _best(usable, rules, p, best_usage)
+        _, best_any = _best(cards, rules, p, any_usage)
 
         if p.date[:7] != month:
             continue
         spend += p.amount_cents
         earned_e6 += actual.value_e6
         optimal_e6 += max(best.value_e6, actual.value_e6)
+        optimal_any_e6 += max(best_any.value_e6, actual.value_e6)
         if used:
             per_card[used.id]["spend_cents"] += p.amount_cents
             per_card[used.id]["earned_e6"] += actual.value_e6
@@ -259,6 +296,9 @@ def rewards_report(conn, month: str) -> dict:
         "earned_cents": to_cents(earned_e6),
         "optimal_cents": to_cents(optimal_e6),
         "missed_cents": to_cents(optimal_e6 - earned_e6),
+        "optimal_any_cents": to_cents(optimal_any_e6),
+        "missed_any_cents": to_cents(optimal_any_e6 - earned_e6),
+        "avoided": [{"card_name": c.name, "reason": avoided[c.id]} for c in cards if c.id in avoided],
         "cards": [c | {"earned_cents": to_cents(c.pop("earned_e6"))} for c in per_card.values()],
         "top_missed": missed_lines[:15],
         "has_cards": bool(cards),
@@ -348,7 +388,7 @@ def create_card(conn, name: str, issuer: str | None = None, account_id: int | No
 
 def update_card(conn, card_id: int, **fields) -> None:
     allowed = {"name", "issuer", "account_id", "annual_fee_cents", "cents_per_point_x100", "apr_x100",
-               "credit_limit_cents", "promo_end_date", "balance_cents", "balance_date", "interest_override", "to_confirm"}
+               "credit_limit_cents", "promo_end_date", "balance_cents", "balance_date", "interest_override", "to_confirm", "promo_excludes_purchases"}
     fields = _clean_card(conn, {k: v for k, v in fields.items() if k in allowed})
     if not fields:
         return

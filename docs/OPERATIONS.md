@@ -41,7 +41,10 @@ web UI on `127.0.0.1`.
 - **Cards and Rewards:** describe each card's earning rules (bonus
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
-  Cards that are charging you interest are ranked last.
+  Cards that are charging you interest, don't have enough credit left for the
+  purchase, or have a 0% offer you flagged as maybe not covering purchases are
+  ranked last and never called best. The monthly "best possible" leaves out
+  cards charging interest or flagged, and shows the every-card figure beside it.
 - **Debt:** total card and loan debt, card utilization, estimated interest a
   month (balance × APR ÷ 12), what gets each card under 89%, 50% and 30%, when
   0% offers end, and days until a refinance decision. The page only reads saved

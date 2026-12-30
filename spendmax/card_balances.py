@@ -64,6 +64,18 @@ def last_interest_dates(conn: sqlite3.Connection, date: str) -> dict[int, str]:
         " AND amount_cents > 0 AND date BETWEEN ? AND ? GROUP BY account_id", (since, date))}
 
 
+def available_credit(card) -> int | None:
+    """Limit minus balance. None unless both are known."""
+    if card["credit_limit_cents"] is None or card["balance_cents"] is None:
+        return None
+    return card["credit_limit_cents"] - card["balance_cents"]
+
+
+def promo_may_exclude_purchases(card, date: str) -> bool:
+    """You flagged this card's 0% offer as maybe not covering purchases, and it's still running."""
+    return bool(card["promo_excludes_purchases"]) and (card["promo_end_date"] is None or date <= card["promo_end_date"])
+
+
 def interest_status(card, last_interest: str | None, date: str) -> tuple[bool | None, str]:
     """(accruing interest? None = can't tell, why). `card` is a row of `cards`."""
     if card["interest_override"] is not None:

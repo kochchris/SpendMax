@@ -235,6 +235,12 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE accounts ADD COLUMN apr_x100 INTEGER CHECK (apr_x100 BETWEEN 0 AND 10000);
     """,
+    # A 0% offer that may be for transferred balances only, so new purchases on
+    # the card could be charged interest. Set by hand until the terms are checked.
+    """
+    ALTER TABLE cards ADD COLUMN promo_excludes_purchases INTEGER NOT NULL DEFAULT 0
+        CHECK (promo_excludes_purchases IN (0, 1));
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
