@@ -63,6 +63,11 @@ def save_bill(conn, name: str, amount_cents: int, due_day: int, card_id: int | N
     return bill_id
 
 
+def set_autopay(conn, bill_id: int, autopay: bool) -> None:
+    if not conn.execute("UPDATE bills SET autopay = ? WHERE id = ?", (int(autopay), bill_id)).rowcount:
+        raise NotFound(f"bill {bill_id}")
+
+
 def delete_bill(conn, bill_id: int) -> None:
     if not conn.execute("DELETE FROM bills WHERE id = ?", (bill_id,)).rowcount:
         raise NotFound(f"bill {bill_id}")
@@ -85,7 +90,7 @@ def _resolve(row: sqlite3.Row, today: dt.date) -> dict:
     """The bill with amount_cents as the amount to use, and manual_cents as typed."""
     bill = dict(row)
     account_id, balance, date = (bill.pop(k) for k in ("account_id", "balance_cents", "balance_date"))
-    bill |= {"manual_cents": bill["amount_cents"], "auto": None}
+    bill |= {"manual_cents": bill["amount_cents"], "auto": None, "autopay": bool(bill["autopay"])}
     if bill["amount_source"] == "current":
         problem = balance_problem(account_id is not None, balance, date, today)
         bill["auto"] = {"as_of": date, "problem": problem}
@@ -95,9 +100,14 @@ def _resolve(row: sqlite3.Row, today: dt.date) -> dict:
 
 
 def list_bills(conn: sqlite3.Connection, today: dt.date | None = None) -> list[dict]:
-    """Every bill, with the amount to use already worked out."""
+    """Every bill, with the amount to use already worked out and the due dates
+    already paid (not ones waiting for you to confirm the amount)."""
     today = today or dt.date.today()
-    return [_resolve(r, today) for r in conn.execute(
+    paid: dict[int, list[str]] = {}
+    for r in conn.execute("SELECT bill_id, due_date FROM bill_payments WHERE status = 'paid'"
+                          " AND (source = 'manual' OR transaction_id IS NOT NULL) ORDER BY due_date"):
+        paid.setdefault(r["bill_id"], []).append(r["due_date"])
+    return [_resolve(r, today) | {"paid_dues": paid.get(r["id"], [])} for r in conn.execute(
         "SELECT b.*, c.name AS card_name, c.account_id, c.balance_cents, c.balance_date"
         " FROM bills b LEFT JOIN cards c ON c.id = b.card_id ORDER BY b.due_day, b.name")]
 

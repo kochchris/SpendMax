@@ -16,8 +16,15 @@ web UI on `127.0.0.1`.
   incrementally, reconnect when a bank asks you to log in again, unlink.
 - **Spending:** income and spending over six months, and each category this
   month compared with last.
-- **Bills:** a list you keep by hand on the Overview. It doesn't know what
-  you've already paid. Each bill is a minimum, a statement or adjusted
+- **Bills:** a list you keep by hand on the Overview. A bill for a linked card
+  is marked paid when exactly one posted payment on that card, from 21 days
+  before it's due to 7 days after, covers at least 90% of it. For a statement or
+  adjusted balance, a payment of at least that card's listed minimum is marked
+  "paid, confirm amount", and the rest still counts until you confirm. Anything unclear (two payments, a small one, a
+  transfer, one that was returned) is only offered as a possible payment. Mark
+  or unmark any bill by hand. Your answer always wins. Paid bills leave
+  safe-to-spend. A bill whose date passed unpaid stays listed for a week. Set
+  autopay per bill on the Mac to see what pulls itself. Each bill is a minimum, a statement or adjusted
   balance, or fixed, so what you must pay is totaled apart from balances you
   pay to avoid interest. A statement balance on a linked card can use the
   card's current balance, updated by each sync. That includes purchases since
@@ -206,6 +213,7 @@ spendmax/
   spending.py       monthly income and spending
   cash.py           cash, buffer and delivery income, with their targets
   bills.py          monthly bills and what's due soon
+  bill_payments.py  which bills are paid, matched or marked by hand
   rewards.py        reward engine, best card, monthly report
   card_balances.py  card balances and which cards are charging interest
   debt.py           what the Debt page shows, and its payoff order

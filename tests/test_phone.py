@@ -72,7 +72,7 @@ class AccessTests(unittest.TestCase):
         for route in routes(self.app.routes):
             for method in (getattr(route, "methods", None) or set()) - set(SAFE_METHODS):
                 seen += 1
-                path = re.sub(r"\{key\}", "buffer_target_cents", route.path)
+                path = re.sub(r"\{due_date\}", "2026-12-05", re.sub(r"\{key\}", "buffer_target_cents", route.path))
                 res = self.call(method, re.sub(r"\{\w+\}", "1", path))
                 if res.status_code != 403:
                     allowed.add((method, route.path))
@@ -80,6 +80,7 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(allowed, {
             ("PUT", "/api/transactions/{transaction_id}/category"), ("POST", "/api/categories"), ("PATCH", "/api/categories/{category_id}"),
             ("POST", "/api/bills"), ("PUT", "/api/bills/{bill_id}"), ("DELETE", "/api/bills/{bill_id}"),
+            ("PUT", "/api/bills/{bill_id}/paid/{due_date}"), ("DELETE", "/api/bills/{bill_id}/paid/{due_date}"),
             ("PUT", "/api/targets/{key}"), ("POST", "/api/sync")})
         self.assertEqual(len(allowed), len(PHONE_CHANGES))
         self.assertEqual(len(self.client.get("/api/items").json()["items"]), 1)  # the bank is still linked
