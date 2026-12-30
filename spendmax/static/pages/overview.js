@@ -1,6 +1,7 @@
 let month = currentMonthParam();
 let loadId = 0;  // only the newest load may draw
 let cards = [];
+let shown = false;
 const open = { bills: false, choices: false, debt: false, taxes: false, taxPayments: false };  // which editors stay open when the page redraws
 const content = document.getElementById("content");
 
@@ -14,6 +15,8 @@ async function load() {
     cards = c.cards;
     document.getElementById("setup").replaceChildren(...setupNotices(cats.categories, items.items, load), ...syncProblemNotices(items.items));
     render(o);
+    if (!shown && location.hash === "#bills") document.getElementById("bills").scrollIntoView();  // it wasn't there when the page opened
+    shown = true;
   } catch (e) { if (id === loadId) toast(e.message, true); }
   finally { if (id === loadId) content.classList.remove("busy"); }
 }
@@ -26,7 +29,7 @@ async function save(path, method, body) {
 
 function card(title, children, extra = []) {
   return el("section", { className: "card" }, [
-    el("div", { className: "toolbar", style: "margin-bottom:.9rem" }, [el("h2", { textContent: title }), el("span", { className: "grow" }), ...extra]),
+    el("div", { className: "toolbar" }, [el("h2", { textContent: title }), el("span", { className: "grow" }), ...extra]),
     ...children,
   ]);
 }
@@ -46,11 +49,12 @@ function render(o) {
     heroCard(o),
     el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery)]),
     el("div", { className: "grid" }, [
-      el("div", {}, [dueCard(o), taxCard(o.taxes), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices, o.taxes.vault), debtPlanEditor(o.debt_plan, o.loans)])])]),
+      el("div", {}, [dueCard(o)]),
       el("div", {}, [card("Spending by category",
         [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month."),
           el("p", { style: "margin-bottom:0" }, [el("a", { href: `/spending?month=${month}`, textContent: "Compare with last month →" })])],
-        [monthSwitcher(month, (m) => { month = m; load(); })])]),
+        [monthSwitcher(month, (m) => { month = m; load(); })]),
+      taxCard(o.taxes), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices, o.taxes.vault), debtPlanEditor(o.debt_plan, o.loans)])])]),
     ]),
   );
 }
@@ -181,10 +185,10 @@ function dueCard(o) {
   const { bills, past_due, past_due_cents, total_cents, days } = o.due;
   const group = (title, rows, cents) => rows.length ? [
     el("div", { className: "row", style: "margin-top:.75rem" }, [el("strong", { className: "grow", textContent: title }), ...(cents === null ? [] : [el("span", { textContent: money(cents) })])]),
-    el("table", { className: "compact" }, [el("tbody", {}, rows.map((b) => dueRow(b, o.today)))])] : [];
+    el("table", { className: "compact due" }, [el("tbody", {}, rows.map((b) => dueRow(b, o.today)))])] : [];
   const unpaid = bills.filter((b) => !b.payment);
   const sum = (rows) => rows.reduce((n, b) => n + b.amount_cents, 0);
-  return card(`Due in the next ${days} days`, [
+  const section = card(`Due in the next ${days} days`, [
     ...(past_due.length ? [el("div", { className: "notice" }, [
       ...group("Past due, not marked paid", past_due, past_due_cents),
       el("div", { className: "sub", textContent: "Subtracted from safe to spend until you mark it paid." })])] : []),
@@ -197,6 +201,8 @@ function dueCard(o) {
       el("p", { className: "muted", textContent: "Monthly bills and card payments. Day 31 means the last day of the month. Bills for a linked card are marked paid when one clear payment shows up on that card; mark the rest yourself. A statement balance on a linked card can use the card's current balance, which includes purchases since the statement; the amount you type is the fallback." }),
       ...o.bills.map(billForm), billForm(null)]),
   ], total_cents ? [el("strong", { textContent: money(total_cents) })] : []);
+  section.id = "bills";  // the sidebar links here
+  return section;
 }
 
 // One bill's fields; null gives the blank "add" row.
