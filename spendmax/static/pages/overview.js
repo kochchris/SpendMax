@@ -1,7 +1,7 @@
 let month = currentMonthParam();
 let loadId = 0;  // only the newest load may draw
 let cards = [];
-const open = { bills: false, choices: false, debt: false };  // which editors stay open when the page redraws
+const open = { bills: false, choices: false, debt: false, taxes: false };  // which editors stay open when the page redraws
 const content = document.getElementById("content");
 
 async function load() {
@@ -31,6 +31,7 @@ function card(title, children, extra = []) {
   ]);
 }
 
+const sub = (textContent, className = "sub") => el("div", { className, textContent });
 const empty = (text) => el("p", { className: "muted", textContent: text });
 
 function editor(key, title, children) {
@@ -45,7 +46,7 @@ function render(o) {
     heroCard(o),
     el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery)]),
     el("div", { className: "grid" }, [
-      el("div", {}, [dueCard(o), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices), debtPlanEditor(o.debt_plan, o.loans)])])]),
+      el("div", {}, [dueCard(o), taxCard(o.taxes), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices, o.taxes.vault), debtPlanEditor(o.debt_plan, o.loans)])])]),
       el("div", {}, [card("Spending by category",
         [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month."),
           el("p", { style: "margin-bottom:0" }, [el("a", { href: `/spending?month=${month}`, textContent: "Compare with last month →" })])],
@@ -195,9 +196,40 @@ function billForm(bill) {
   return form;
 }
 
+// --- tax set-aside ---
+
+// What the year's number leaves out. Never presented as the whole picture.
+function coverageNote(y, category) {
+  const c = y.coverage;
+  if (!c.first_deposit) return `${y.year}: no deposits are filed as ${category} yet.`;
+  const parts = [`${y.year} counts deposits filed as ${category}, the first on ${shortDate(c.first_deposit)}.`];
+  if (c.history_from) parts.push(`Some bank history only starts ${shortDate(c.history_from)}.`);
+  if (c.unfiled_deposits) parts.push(`${c.unfiled_deposits} bank deposit${c.unfiled_deposits === 1 ? " has" : "s have"} no category, so some delivery pay may be missing.`);
+  return (c.partial ? "Partial year. " : "") + parts.join(" ");
+}
+
+function taxCard(t) {
+  if (!t.category) return card("Tax set-aside", [empty("Choose the delivery category under Settings.")]);
+  const line = (label, value) => el("div", { className: "row", style: "justify-content:space-between" }, [el("span", { textContent: label }), el("strong", { textContent: value })]);
+  const known = t.move_cents !== null;
+  const why = !t.vault ? "Choose the tax vault under Settings to compare." : "Sync to get the vault's balance.";
+  return card("Tax set-aside", [
+    el("div", { className: "stat-line" }, [el("div", { className: "value", textContent: !known ? "—" : t.move_cents ? `Move ${money(t.move_cents)}` : "Nothing to move" }),
+      sub(known ? (t.move_cents ? `to ${t.vault.name}` : `${t.vault.name} has enough for now`) : why)]),
+    ...t.years.map((y) => line(`${t.percent}% of ${money(y.income_cents)} in ${y.year}`, money(y.owed_cents))),
+    ...(known ? [line(`In ${t.vault.name}, as of ${shortDate(t.vault.balance_date)}`, money(t.vault.balance_cents))] : []),
+    ...t.years.map((y) => sub(coverageNote(y, t.category), y.coverage.partial ? "sub amber" : "sub")),
+    sub(`${t.percent}% is before gas and other deductions, and doesn't know about tax you've already paid. It's a savings target, not a tax bill.`),
+    ...(t.years.some((y) => y.weeks.length) ? [editor("taxes", "By week", t.years.filter((y) => y.weeks.length).map((y) => el("table", {}, [
+      el("thead", {}, [el("tr", {}, [[`Week of (${y.year})`, ""], ["Delivery", "num"], [`${t.percent}%`, "num"]].map(([textContent, className]) => el("th", { textContent, className })))]),
+      el("tbody", {}, y.weeks.map((w) => el("tr", {}, [el("td", { textContent: shortDate(w.start) }),
+        el("td", { className: "num", textContent: money(w.income_cents) }), el("td", { className: "num", textContent: money(w.owed_cents) })])))])))] : []),
+  ]);
+}
+
 // --- which accounts and category count ---
 
-function choicesEditor(c) {
+function choicesEditor(c, vault) {
   const boxes = c.accounts.map((a) => el("input", { type: "checkbox", value: String(a.id), checked: a.counts_as_cash }));
   const label = (a) => `${a.name} (${a.institution_name || "bank"})`;
   const pick = (rows, chosen, text) => {
@@ -206,20 +238,23 @@ function choicesEditor(c) {
     return sel;
   };
   const buffer = pick(c.accounts, (a) => a.is_buffer, label);
+  const taxVault = pick(c.accounts, (a) => a.id === vault?.id, label);
   const delivery = pick(c.income_categories, (r) => r.is_delivery, (r) => r.name);
   const form = el("form", {}, [
     el("p", { textContent: "Accounts that count as cash" }),
     ...c.accounts.map((a, i) => el("label", { className: "row" }, [boxes[i], label(a)])),
     el("p", {}, [el("label", { className: "row" }, ["Buffer account", buffer])]),
+    el("p", {}, [el("label", { className: "row" }, ["Tax vault", taxVault])]),
     el("p", {}, [el("label", { className: "row" }, ["Delivery income category", delivery])]),
     el("button", { className: "primary", textContent: "Save" }),
   ]);
   form.onsubmit = (e) => {
     e.preventDefault();
     save("/api/overview-choices", "PUT", { cash_account_ids: boxes.filter((b) => b.checked).map((b) => Number(b.value)),
-      buffer_account_id: buffer.value ? Number(buffer.value) : null, delivery_category_id: delivery.value ? Number(delivery.value) : null });
+      buffer_account_id: buffer.value ? Number(buffer.value) : null, delivery_category_id: delivery.value ? Number(delivery.value) : null,
+      tax_vault_account_id: taxVault.value ? Number(taxVault.value) : null });
   };
-  return editor("choices", "What counts as cash, buffer and delivery income", [form]);
+  return editor("choices", "What counts as cash, buffer, tax vault and delivery income", [form]);
 }
 
 // --- what the Debt page counts down to, and its payoff order ---

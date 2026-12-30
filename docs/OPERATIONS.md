@@ -42,6 +42,11 @@ web UI on `127.0.0.1`.
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
   Cards that are charging you interest are ranked last.
+- **Tax set-aside:** 20% of this year's delivery income against the balance of
+  the tax vault you pick under Settings, and how much to move. It's before gas
+  and doesn't know about tax already paid. Last year's income counts through
+  April 15. The card says when the year is partial: when the first filed deposit
+  is, where bank history starts late, and how many deposits have no category.
 - **Debt:** total card and loan debt, card utilization, estimated interest a
   month (balance × APR ÷ 12), what gets each card under 89%, 50% and 30%, when
   0% offers end, and days until a refinance decision. The page only reads saved
@@ -211,6 +216,7 @@ spendmax/
   debt.py           what the Debt page shows, and its payoff order
   history.py        daily balance snapshots, and debt over time
   seed_cards.py     add cards from a JSON file
+  taxes.py          tax set-aside from delivery income
   overview.py       everything the Overview page shows
   web.py            FastAPI app, security middleware, link routes
   access.py         what this Mac and your phone may do

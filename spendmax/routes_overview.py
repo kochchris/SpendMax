@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from spendmax import bills, cash, overview
+from spendmax import bills, cash, overview, taxes
 from spendmax.routes_spending import parse_money
 from spendmax.web import get_conn
 
@@ -22,6 +22,7 @@ class ChoicesIn(BaseModel):
     cash_account_ids: list[int]
     buffer_account_id: int | None
     delivery_category_id: int | None
+    tax_vault_account_id: int | None = None  # left out = no change
 
 
 class BillIn(BaseModel):
@@ -46,6 +47,8 @@ def put_target(key: str, body: TargetIn, conn=Depends(get_conn)) -> dict:
 
 @router.put("/overview-choices")
 def put_choices(body: ChoicesIn, conn=Depends(get_conn)) -> dict:
+    if "tax_vault_account_id" in body.model_fields_set:
+        taxes.choose_vault(conn, body.tax_vault_account_id)
     cash.choose(conn, body.cash_account_ids, body.buffer_account_id, body.delivery_category_id)
     return {"ok": True}
 
