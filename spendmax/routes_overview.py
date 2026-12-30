@@ -34,6 +34,13 @@ class BillIn(BaseModel):
     amount_source: Literal["manual", "current"]
 
 
+class TaxPaymentIn(BaseModel):
+    tax_year: int
+    date: str = Field(max_length=10)
+    amount: str = Field(max_length=20)
+    note: str = Field(default="", max_length=100)
+
+
 class AutopayIn(BaseModel):
     autopay: bool
 
@@ -102,4 +109,15 @@ def put_paid(bill_id: int, due_date: str, body: PaidIn, conn=Depends(get_conn)) 
 @router.delete("/bills/{bill_id}/paid/{due_date}")
 def remove_paid(bill_id: int, due_date: str, conn=Depends(get_conn)) -> dict:
     bill_payments.mark_unpaid(conn, bill_id, due_date)
+    return {"ok": True}
+
+
+@router.post("/tax-payments")
+def post_tax_payment(body: TaxPaymentIn, conn=Depends(get_conn)) -> dict:
+    return {"id": taxes.add_payment(conn, body.tax_year, body.date, parse_money(body.amount), body.note)}
+
+
+@router.delete("/tax-payments/{payment_id}")
+def remove_tax_payment(payment_id: int, conn=Depends(get_conn)) -> dict:
+    taxes.delete_payment(conn, payment_id)
     return {"ok": True}

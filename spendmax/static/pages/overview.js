@@ -1,7 +1,7 @@
 let month = currentMonthParam();
 let loadId = 0;  // only the newest load may draw
 let cards = [];
-const open = { bills: false, choices: false, debt: false, taxes: false };  // which editors stay open when the page redraws
+const open = { bills: false, choices: false, debt: false, taxes: false, taxPayments: false };  // which editors stay open when the page redraws
 const content = document.getElementById("content");
 
 async function load() {
@@ -252,19 +252,54 @@ function coverageNote(y, category) {
   return (c.partial ? "Partial year. " : "") + parts.join(" ");
 }
 
+const taxLine = (label, value) => el("div", { className: "row", style: "justify-content:space-between" }, [el("span", { textContent: label }), el("strong", { textContent: value })]);
+
+// One tax year on its own: owed, already paid, what the vault covers, what's left to move.
+function taxYear(y, t) {
+  return el("div", { className: "tax-year" }, [
+    el("div", { className: "row" }, [el("strong", { className: "grow", textContent: `Tax year ${y.year}` }),
+      el("strong", { textContent: y.move_cents === null ? "—" : y.move_cents ? `Move ${money(y.move_cents)}` : "Covered" })]),
+    taxLine(`${t.percent}% of ${money(y.income_cents)} delivery income`, money(y.owed_cents)),
+    ...(y.paid_cents ? [taxLine("Tax already paid", money(-y.paid_cents))] : []),
+    ...(y.vault_cents === null ? [] : [taxLine("Covered by the vault", money(-y.vault_cents))]),
+    sub(coverageNote(y, t.category), y.coverage.partial ? "sub amber" : "sub")]);
+}
+
+function taxPaymentsEditor(t) {
+  const now = new Date(), year = now.getFullYear();
+  const field = (label, props) => { const i = el("input", props); i.setAttribute("aria-label", label); return i; };
+  const date = field("Date paid", { type: "date", required: true, value: `${year}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}` });
+  const amount = field("Amount in dollars", { className: "money", style: "width:6rem", inputMode: "decimal", placeholder: "0.00", required: true });
+  const note = field("Note", { placeholder: "Note (optional)", maxLength: 100, style: "width:11rem" });
+  const forYear = el("select", {}, [year, year - 1].map((y) => el("option", { value: String(y), textContent: `for ${y}` })));
+  forYear.setAttribute("aria-label", "Tax year it's for");
+  forYear.value = String(now.getMonth() < 4 ? year - 1 : year);  // January to April payments are usually last year's
+  const form = el("form", { className: "row mac-only" }, [date, "$", amount, forYear, note, el("button", { className: "primary", textContent: "Add" })]);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    save("/api/tax-payments", "POST", { tax_year: Number(forYear.value), date: date.value, amount: amount.value, note: note.value });
+  };
+  return editor("taxPayments", `Tax already paid (${t.payments.length})`, [
+    el("p", { className: "muted", textContent: "Record each payment, such as a quarterly estimate. It comes off that tax year, so paying from the vault doesn't ask for the money again." }),
+    ...t.payments.map((p) => el("div", { className: "row", style: "margin-bottom:.5rem" }, [
+      el("span", { className: "grow", textContent: `${shortDate(p.date)}, ${p.date.slice(0, 4)} · ${money(p.amount_cents)} for ${p.tax_year}${p.note ? ` · ${p.note}` : ""}` }),
+      el("button", { type: "button", className: "danger mac-only", textContent: "Remove",
+        onclick: () => { if (confirm("Remove this tax payment?")) save(`/api/tax-payments/${p.id}`, "DELETE"); } })])),
+    form]);
+}
+
 function taxCard(t) {
   if (!t.category) return card("Tax set-aside", [empty("Choose the delivery category under Settings.")]);
-  const line = (label, value) => el("div", { className: "row", style: "justify-content:space-between" }, [el("span", { textContent: label }), el("strong", { textContent: value })]);
   const known = t.move_cents !== null;
   const why = !t.vault ? "Choose the tax vault under Settings to compare." : "Sync to get the vault's balance.";
   return card("Tax set-aside", [
     el("div", { className: "stat-line" }, [el("div", { className: "value", textContent: !known ? "—" : t.move_cents ? `Move ${money(t.move_cents)}` : "Nothing to move" }),
-      sub(known ? (t.move_cents ? `to ${t.vault.name}` : `${t.vault.name} has enough for now`) : why)]),
-    ...t.years.map((y) => line(`${t.percent}% of ${money(y.income_cents)} in ${y.year}`, money(y.owed_cents))),
-    ...(known ? [line(`In ${t.vault.name}, as of ${shortDate(t.vault.balance_date)}`, money(t.vault.balance_cents))] : []),
-    ...t.years.map((y) => sub(coverageNote(y, t.category), y.coverage.partial ? "sub amber" : "sub")),
-    sub(`${t.percent}% is before gas and other deductions, and doesn't know about tax you've already paid. It's a savings target, not a tax bill.`),
-    ...(t.years.some((y) => y.weeks.length) ? [editor("taxes", "By week", t.years.filter((y) => y.weeks.length).map((y) => el("table", {}, [
+      sub(known ? `${t.vault.name} holds ${money(t.vault.balance_cents)}, as of ${shortDate(t.vault.balance_date)}` : why)]),
+    ...t.years.map((y) => taxYear(y, t)),
+    ...(t.years.length > 1 ? [sub(`The vault covers ${t.years[0].year} first, since that tax is due first. ${t.years[0].year} stays here through April 15.`)] : []),
+    sub(`${t.percent}% is before gas and other deductions. It's a savings target, not a tax bill.`),
+    taxPaymentsEditor(t),
+    ...(t.years.some((y) => y.weeks.length) ? [editor("taxes", "By week", t.years.toReversed().filter((y) => y.weeks.length).map((y) => el("table", {}, [
       el("thead", {}, [el("tr", {}, [[`Week of (${y.year})`, ""], ["Delivery", "num"], [`${t.percent}%`, "num"]].map(([textContent, className]) => el("th", { textContent, className })))]),
       el("tbody", {}, y.weeks.map((w) => el("tr", {}, [el("td", { textContent: shortDate(w.start) }),
         el("td", { className: "num", textContent: money(w.income_cents) }), el("td", { className: "num", textContent: money(w.owed_cents) })])))])))] : []),
