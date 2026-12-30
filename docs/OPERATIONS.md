@@ -50,6 +50,12 @@ web UI on `127.0.0.1`.
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
   Cards that are charging you interest are ranked last.
+- **Tax set-aside:** 20% of delivery income, before gas, against the tax vault
+  you pick under Settings, and how much to move. Each tax year is separate, and
+  last year stays through April 15. The vault covers the older year first, so no
+  dollar counts twice. Record tax you've paid (Mac only) and it comes off that
+  year. The card says when the year is partial: when the first filed deposit
+  is, where bank history starts late, and how many deposits have no category.
 - **Forecast:** estimated cash for each of the next 45 days if every listed bill
   is paid on its due date, with the lowest day marked. It's not a promise:
   everyday spending isn't in it. Income is $0 unless you enter some on the page
@@ -224,6 +230,7 @@ spendmax/
   debt.py           what the Debt page shows, and its payoff order
   history.py        daily balance snapshots, and debt over time
   seed_cards.py     add cards from a JSON file
+  taxes.py          tax set-aside from delivery income
   forecast.py       cash over the next 45 days, from bills and expected income
   overview.py       everything the Overview page shows
   web.py            FastAPI app, security middleware, link routes

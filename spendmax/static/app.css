@@ -133,6 +133,9 @@ td.nowrap { white-space: nowrap; }
 .timeline li:last-child { margin-bottom: 0; }
 .timeline li::before { content: ""; position: absolute; left: calc(-1.1rem - 6px); top: .35rem; width: 10px; height: 10px; border-radius: 50%; background: var(--series-1); }
 .timeline .decision::before { background: var(--ink); border-radius: 2px; }
+.stat-line { margin-bottom: .7rem; }
+.tax-year { padding: .7rem 0; border-top: 1px solid var(--line); }
+.stat-line .value { font-size: 1.5rem; font-weight: 600; letter-spacing: -.015em; }
 button.small { padding: .1rem .5rem; font-size: .8rem; }
 .actions { margin-top: .3rem; gap: .4rem; }
 .notice table.compact { margin-top: .3rem; }

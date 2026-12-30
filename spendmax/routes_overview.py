@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from spendmax import bill_payments, bills, cash, overview
+from spendmax import bill_payments, bills, cash, overview, taxes
 from spendmax.routes_spending import parse_money
 from spendmax.web import get_conn
 
@@ -22,6 +22,7 @@ class ChoicesIn(BaseModel):
     cash_account_ids: list[int]
     buffer_account_id: int | None
     delivery_category_id: int | None
+    tax_vault_account_id: int | None = None  # left out = no change
 
 
 class BillIn(BaseModel):
@@ -31,6 +32,13 @@ class BillIn(BaseModel):
     card_id: int | None = None
     payment_type: Literal["minimum", "statement", "adjusted", "fixed"]
     amount_source: Literal["manual", "current"]
+
+
+class TaxPaymentIn(BaseModel):
+    tax_year: int
+    date: str = Field(max_length=10)
+    amount: str = Field(max_length=20)
+    note: str = Field(default="", max_length=100)
 
 
 class AutopayIn(BaseModel):
@@ -54,6 +62,8 @@ def put_target(key: str, body: TargetIn, conn=Depends(get_conn)) -> dict:
 
 @router.put("/overview-choices")
 def put_choices(body: ChoicesIn, conn=Depends(get_conn)) -> dict:
+    if "tax_vault_account_id" in body.model_fields_set:
+        taxes.choose_vault(conn, body.tax_vault_account_id)
     cash.choose(conn, body.cash_account_ids, body.buffer_account_id, body.delivery_category_id)
     return {"ok": True}
 
@@ -99,4 +109,15 @@ def put_paid(bill_id: int, due_date: str, body: PaidIn, conn=Depends(get_conn)) 
 @router.delete("/bills/{bill_id}/paid/{due_date}")
 def remove_paid(bill_id: int, due_date: str, conn=Depends(get_conn)) -> dict:
     bill_payments.mark_unpaid(conn, bill_id, due_date)
+    return {"ok": True}
+
+
+@router.post("/tax-payments")
+def post_tax_payment(body: TaxPaymentIn, conn=Depends(get_conn)) -> dict:
+    return {"id": taxes.add_payment(conn, body.tax_year, body.date, parse_money(body.amount), body.note)}
+
+
+@router.delete("/tax-payments/{payment_id}")
+def remove_tax_payment(payment_id: int, conn=Depends(get_conn)) -> dict:
+    taxes.delete_payment(conn, payment_id)
     return {"ok": True}

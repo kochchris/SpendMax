@@ -259,6 +259,17 @@ MIGRATIONS: list[str] = [
     ) STRICT;
     CREATE INDEX bill_payments_transaction ON bill_payments(transaction_id);
     """,
+    # 14: tax you've already paid, typed by hand, for the set-aside (taxes.py).
+    # tax_year is the year the income was earned, often not the year it was paid.
+    """
+    CREATE TABLE tax_payments (
+        id           INTEGER PRIMARY KEY,
+        tax_year     INTEGER NOT NULL CHECK (tax_year BETWEEN 2000 AND 2100),
+        date         TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+        note         TEXT NOT NULL DEFAULT ''
+    ) STRICT;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
