@@ -16,8 +16,16 @@ web UI on `127.0.0.1`.
   incrementally, reconnect when a bank asks you to log in again, unlink.
 - **Spending:** income and spending over six months, and each category this
   month compared with last.
-- **Bills:** a list you keep by hand on the Overview. It doesn't know what
-  you've already paid. Each bill is a minimum, a statement or adjusted
+- **Bills:** a list you keep by hand on the Overview. A bill for a linked card
+  is marked paid when exactly one posted payment on that card, from 21 days
+  before it's due to 7 days after, covers at least 90% of it. For a statement or
+  adjusted balance, a payment of at least that card's listed minimum is marked
+  "paid, confirm amount", and the rest still counts until you confirm. Anything unclear (two payments, a small one, a
+  transfer, one that was returned) is only offered as a possible payment. Mark
+  or unmark any bill by hand. Your answer always wins. Paid bills leave
+  safe-to-spend. A past-due bill of any type stays listed, and is subtracted
+  from safe-to-spend, until you mark it paid. Set
+  autopay per bill on the Mac to see what pulls itself. Each bill is a minimum, a statement or adjusted
   balance, or fixed, so what you must pay is totaled apart from balances you
   pay to avoid interest. A statement balance on a linked card can use the
   card's current balance, updated by each sync. That includes purchases since
@@ -45,6 +53,17 @@ web UI on `127.0.0.1`.
   purchase, or have a 0% offer you flagged as maybe not covering purchases are
   ranked last and never called best. The monthly "best possible" leaves out
   cards charging interest or flagged, and shows the every-card figure beside it.
+  Cards that are charging you interest are ranked last.
+- **Tax set-aside:** 20% of delivery income, before gas, against the tax vault
+  you pick under Settings, and how much to move. Each tax year is separate, and
+  last year stays through April 15. The vault covers the older year first, so no
+  dollar counts twice. Record tax you've paid (Mac only) and it comes off that
+  year. The card says when the year is partial: when the first filed deposit
+  is, where bank history starts late, and how many deposits have no category.
+- **Forecast:** estimated cash for each of the next 45 days if every listed bill
+  is paid on its due date, with the lowest day marked. It's not a promise:
+  everyday spending isn't in it. Income is $0 unless you enter some on the page
+  (Mac only). Each amount repeats monthly as it is today.
 - **Debt:** total card and loan debt, card utilization, estimated interest a
   month (balance × APR ÷ 12), what gets each card under 89%, 50% and 30%, when
   0% offers end, and days until a refinance decision. The page only reads saved
@@ -209,11 +228,14 @@ spendmax/
   spending.py       monthly income and spending
   cash.py           cash, buffer and delivery income, with their targets
   bills.py          monthly bills and what's due soon
+  bill_payments.py  which bills are paid, matched or marked by hand
   rewards.py        reward engine, best card, monthly report
   card_balances.py  card balances and which cards are charging interest
   debt.py           what the Debt page shows, and its payoff order
   history.py        daily balance snapshots, and debt over time
   seed_cards.py     add cards from a JSON file
+  taxes.py          tax set-aside from delivery income
+  forecast.py       cash over the next 45 days, from bills and expected income
   overview.py       everything the Overview page shows
   web.py            FastAPI app, security middleware, link routes
   access.py         what this Mac and your phone may do

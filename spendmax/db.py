@@ -235,7 +235,42 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE accounts ADD COLUMN apr_x100 INTEGER CHECK (apr_x100 BETWEEN 0 AND 10000);
     """,
-    # A 0% offer that may be for transferred balances only, so new purchases on
+    # 13: whether a bill pays itself, and which months' bills are paid
+    # (bill_payments.py). 'confirm' = paid, but check the amount. 'unpaid' is your
+    # own "no, it isn't", so a matching payment can't mark it again.
+    """
+    ALTER TABLE bills ADD COLUMN autopay INTEGER NOT NULL DEFAULT 0 CHECK (autopay IN (0, 1));
+    -- Due dates before this were never asked about, so they can't be past due.
+    ALTER TABLE bills ADD COLUMN tracked_from TEXT;
+    UPDATE bills SET tracked_from = date('now', 'localtime', '-7 days');
+
+    CREATE TABLE bill_payments (
+        id             INTEGER PRIMARY KEY,
+        bill_id        INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+        due_date       TEXT NOT NULL CHECK (due_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        status         TEXT NOT NULL CHECK (status IN ('paid', 'confirm', 'unpaid')),
+        source         TEXT NOT NULL CHECK (source IN ('matched', 'manual')),
+        paid_date      TEXT,
+        amount_cents   INTEGER,
+        transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+        UNIQUE (bill_id, due_date),
+        CHECK ((status = 'unpaid') = (paid_date IS NULL)),
+        CHECK (status = 'paid' OR (status = 'confirm') = (source = 'matched'))
+    ) STRICT;
+    CREATE INDEX bill_payments_transaction ON bill_payments(transaction_id);
+    """,
+    # 14: tax you've already paid, typed by hand, for the set-aside (taxes.py).
+    # tax_year is the year the income was earned, often not the year it was paid.
+    """
+    CREATE TABLE tax_payments (
+        id           INTEGER PRIMARY KEY,
+        tax_year     INTEGER NOT NULL CHECK (tax_year BETWEEN 2000 AND 2100),
+        date         TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+        note         TEXT NOT NULL DEFAULT ''
+    ) STRICT;
+    """,
+    # 15: a 0% offer that may be for transferred balances only, so new purchases on
     # the card could be charged interest. Set by hand until the terms are checked.
     """
     ALTER TABLE cards ADD COLUMN promo_excludes_purchases INTEGER NOT NULL DEFAULT 0

@@ -133,6 +133,12 @@ td.nowrap { white-space: nowrap; }
 .timeline li:last-child { margin-bottom: 0; }
 .timeline li::before { content: ""; position: absolute; left: calc(-1.1rem - 6px); top: .35rem; width: 10px; height: 10px; border-radius: 50%; background: var(--series-1); }
 .timeline .decision::before { background: var(--ink); border-radius: 2px; }
+.stat-line { margin-bottom: .7rem; }
+.tax-year { padding: .7rem 0; border-top: 1px solid var(--line); }
+.stat-line .value { font-size: 1.5rem; font-weight: 600; letter-spacing: -.015em; }
+button.small { padding: .1rem .5rem; font-size: .8rem; }
+.actions { margin-top: .3rem; gap: .4rem; }
+.notice table.compact { margin-top: .3rem; }
 td .meter { margin-top: .35rem; max-width: 20rem; }
 .bars { display: grid; grid-template-columns: minmax(5rem, max-content) 1fr; gap: .6rem .9rem; align-items: center; }
 .bars .bar { display: flex; align-items: center; gap: .5rem; }
@@ -181,6 +187,7 @@ nav .more, .phone-only, .on-phone .mac-only { display: none; }
 
   /* finger-sized controls; under 16px, iPhones zoom in on every field */
   button { min-height: 2.75rem; }
+  button.small { padding: .1rem .8rem; font-size: .9rem; }
   input:not([type=checkbox]), select { font-size: 16px; min-height: 2.75rem; }
   input[type=checkbox] { width: 1.3rem; height: 1.3rem; }
   label.row { min-height: 2.75rem; }

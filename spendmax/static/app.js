@@ -4,6 +4,7 @@
 // [path, label, icon as 20x20 stroke paths]; a plain string starts a group
 const NAV = [
   ["/", "Overview", "M3 9.5 10 3.5l7 6M5 8.5V16h10V8.5"],
+  ["/forecast", "Forecast", "M3 6.5h4v4h4v3h3v-6h3M3 16.5h14"],
   ["/spending", "Spending", "M10 3v7l5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z"],
   ["/transactions", "Transactions", "M4 6h12M4 10h12M4 14h8"],
   ["/cards", "Cards", "M3 5.5h14v9H3ZM3 8.5h14M5.5 12h3"],

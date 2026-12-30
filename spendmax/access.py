@@ -26,6 +26,8 @@ PHONE_CHANGES = [(method, re.compile(path)) for method, path in (
     ("POST", r"/api/bills"),
     ("PUT", r"/api/bills/\d+"),
     ("DELETE", r"/api/bills/\d+"),
+    ("PUT", r"/api/bills/\d+/paid/\d{4}-\d\d-\d\d"),
+    ("DELETE", r"/api/bills/\d+/paid/\d{4}-\d\d-\d\d"),
     ("PUT", r"/api/targets/[a-z_]+"),
     ("POST", r"/api/sync"),
 )]
