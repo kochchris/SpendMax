@@ -42,6 +42,10 @@ web UI on `127.0.0.1`.
   categories, caps, rotating quarters, point value), ask which card is best
   for a purchase, and see each month what you earned vs. what you could have.
   Cards that are charging you interest are ranked last.
+- **Forecast:** estimated cash for each of the next 45 days if every listed bill
+  is paid on its due date, with the lowest day marked. It's not a promise:
+  everyday spending isn't in it. Income is $0 unless you enter some on the page
+  (Mac only). Each amount repeats monthly as it is today.
 - **Debt:** total card and loan debt, card utilization, estimated interest a
   month (balance × APR ÷ 12), what gets each card under 89%, 50% and 30%, when
   0% offers end, and days until a refinance decision. The page only reads saved
@@ -211,6 +215,7 @@ spendmax/
   debt.py           what the Debt page shows, and its payoff order
   history.py        daily balance snapshots, and debt over time
   seed_cards.py     add cards from a JSON file
+  forecast.py       cash over the next 45 days, from bills and expected income
   overview.py       everything the Overview page shows
   web.py            FastAPI app, security middleware, link routes
   access.py         what this Mac and your phone may do
