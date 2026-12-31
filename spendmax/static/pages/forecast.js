@@ -7,12 +7,12 @@ function hero(f) {
   if (!f.low) {
     return el("section", { className: "card hero" }, [el("div", { className: "label", textContent: `Lowest point in the next ${f.days} days` }),
       el("div", { className: "value", textContent: "—" }),
-      el("div", { className: "muted", textContent: f.start.accounts.length ? "Sync to get your cash balance" : "Choose which accounts count as cash, in the Overview's Settings" })]);
+      el("div", { className: "muted", textContent: f.start.accounts.length ? "Sync to get your cash balance" : "Choose which accounts count as cash, in Settings" })]);
   }
   const low = f.low.balance_cents;
   return el("section", { className: "card hero" }, [
     el("div", { className: "label", textContent: `Lowest point in the next ${f.days} days, estimated` }),
-    el("div", { className: `value ${low < 0 ? "neg" : ""}`, textContent: money(low) }),
+    figure(low, "low", `value ${low < 0 ? "neg" : ""}`),
     el("div", { className: "muted", textContent: `on ${shortDate(f.low.date)}${low < 0 ? ". Cash wouldn't cover every bill listed" : ""}` }),
     sub(`${money(f.start.cents)} cash − ${money(f.bills_cents)} in bills + ${money(f.income_cents)} expected income through ${shortDate(f.end)}`)]);
 }
@@ -69,7 +69,7 @@ async function load() {
   try {
     const f = await api("/api/forecast");
     content.replaceChildren(hero(f),
-      ...(f.points.length ? [section("Estimated cash by day", [runningBalanceChart(f.points, f.low)])] : []),
+      ...(f.points.length ? [section("Estimated cash by day", [forecastChart(f.points, f.low)])] : []),
       el("div", { className: "grid" }, [el("div", {}, [section("What's coming", [eventTable(f)])]), el("div", {}, [assumptions(f), incomeForm(f.income)])]));
   } catch (e) { toast(e.message, true); }
 }

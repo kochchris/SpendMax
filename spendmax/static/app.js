@@ -15,6 +15,7 @@ const NAV = [
   ["/categories", "Categories", "M3.5 3.5h6l7 7-6 6-7-7ZM6.8 6.8h.01"],
   ["/rules", "Rules", "M4 5h7M4 10h12M4 15h5M14 3v4M7 13v4"],
   ["/link", "Accounts", "M3 8 10 4l7 4ZM5 8v6M10 8v6M15 8v6M3 16h14"],
+  ["/settings", "Settings", "M3 6.5h8M15 6.5h2M3 13.5h2M9 13.5h8M13 4.5v4M7 11.5v4"],
 ];
 
 // On a phone these sit in the bottom bar; the rest are under More.
@@ -99,6 +100,64 @@ function money(cents, { sign = false } = {}) {
   const whole = Math.floor(abs / 100).toLocaleString("en-US");
   const frac = String(abs % 100).padStart(2, "0");
   return `${neg ? "-" : sign && cents > 0 ? "+" : ""}$${whole}.${frac}`;
+}
+
+// A dollar figure with quiet cents that counts up the first time it's shown.
+const counted = new Set();
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+function figure(cents, key, className = "value") {
+  const digits = el("span", { ariaHidden: "true" });
+  const draw = (c) => { const text = money(c); digits.replaceChildren(text.slice(0, -3), el("small", { textContent: text.slice(-3) })); };
+  draw(cents);  // the real number is there from the start, so nothing depends on the animation
+  if (!calm.matches && !counted.has(key)) {
+    const start = performance.now(), length = 750;
+    const step = (now) => {
+      const t = Math.min(1, Math.max(0, now - start) / length);
+      draw(t < 1 ? Math.round(cents * (1 - (1 - t) ** 3)) : cents);
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  counted.add(key);
+  // Screen readers get the final number once, never the counting.
+  return el("div", { className: `${className} figure` }, [el("span", { className: "sr-only", textContent: money(cents) }), digits]);
+}
+
+// A form that saves only when you press its button. The line beside the button always
+// says where things stand: not saved yet, saved, or what went wrong. send(changed) gets
+// the fields that differ from what was last saved, and returns the text to confirm with.
+function saveForm(fields, layout, send, { label = "Save" } = {}) {
+  const value = (i) => i.type === "checkbox" ? i.checked : i.value;
+  const read = () => Object.fromEntries(Object.entries(fields).map(([name, i]) => [name, value(i)]));
+  let saved = read();
+  const button = el("button", { className: "primary", textContent: label, disabled: true });
+  const state = el("span", { className: "save-state" });
+  state.setAttribute("role", "status");
+  const say = (text, kind = "") => { state.textContent = text; state.className = `save-state ${kind}`; };
+  const changed = () => { const now = read(); return Object.fromEntries(Object.entries(now).filter(([name, v]) => v !== saved[name])); };
+  const form = el("form", { noValidate: true }, [...layout, el("div", { className: "row save-row" }, [button, state])]);
+  const check = () => {
+    const dirty = Object.keys(changed()).length > 0;
+    button.disabled = !dirty;
+    say(dirty ? "Not saved yet" : "", dirty ? "amber" : "");
+  };
+  form.addEventListener("input", check);
+  form.addEventListener("change", check);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = changed();
+    if (button.disabled || !Object.keys(body).length) return;
+    button.disabled = true;
+    say("Saving…");
+    try {
+      const text = await send(body);
+      saved = { ...saved, ...body };
+      check();  // anything typed while it was saving still counts as unsaved
+      if (button.disabled) say(`✓ ${text}`, "pos");
+    } catch (err) { button.disabled = false; say(`Not saved: ${err.message}`, "neg"); }
+  };
+  return form;
 }
 
 // Integer cents -> "12.34" for an input field.

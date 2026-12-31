@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from spendmax import bills, cash, db, forecast, link
+from spendmax import bill_payments, bills, cash, db, forecast, link
 from spendmax.errors import UserError
 from spendmax.web import create_app
 from tests.fakes import FakeGateway
@@ -71,6 +71,26 @@ class BalanceTests(ForecastCase):
         self.assertEqual(self.report()["low"], {"date": "2027-02-01", "balance_cents": -40000})
         self.income(paycheck=70000, date="2027-01-08")
         self.assertEqual(self.report()["low"], {"date": "2027-01-01", "balance_cents": 30000})
+
+    def test_low_point_can_be_below_zero_and_ignores_later_recovery(self):
+        bills.save_bill(self.conn, "Rent", 120000, 5)
+        self.income(delivery=60000)
+        r = self.report()
+        self.assertEqual(r["low"], {"date": "2027-01-05", "balance_cents": 40000})  # one Sunday's income has landed
+        self.income()
+        self.assertEqual(self.report()["low"], {"date": "2027-02-05", "balance_cents": -140000})
+
+    def test_low_point_is_one_of_the_points_drawn(self):
+        bills.save_bill(self.conn, "Phone", 4500, 12)
+        self.income(delivery=2500)
+        r = self.report()
+        self.assertIn(r["low"], r["points"])
+        self.assertEqual(r["low"]["balance_cents"], min(p["balance_cents"] for p in r["points"]))
+
+    def test_a_paid_bill_no_longer_makes_the_low_point(self):
+        bill = bills.save_bill(self.conn, "Phone", 30000, 28)
+        bill_payments.mark_paid(self.conn, bill, "2026-12-28", today=TODAY)
+        self.assertEqual(self.report()["low"], {"date": "2027-01-28", "balance_cents": 70000})
 
     def test_no_bills_is_flat_and_low_is_today(self):
         self.assertEqual(self.report()["low"], {"date": "2026-12-23", "balance_cents": 100000})

@@ -15,7 +15,7 @@ function hero(d) {
   if (u.x10 !== null) lines.push(`${percent(u.x10)} of ${money(u.limit_cents)} in card limits used`);
   return el("section", { className: "card hero" }, [
     el("div", { className: "label", textContent: "Total debt" }),
-    el("div", { className: "value", textContent: total.cents === null ? "—" : money(total.cents) }),
+    total.cents === null ? el("div", { className: "value", textContent: "—" }) : figure(total.cents, "debt"),
     ...(total.cents === null ? [] : lines.map((t) => el("div", { className: "muted", textContent: t }))),
     ...(total.missing.length ? [sub(`Not included, no balance yet: ${total.missing.join(", ")}`, "sub amber")] : []),
     ...(u.missing.some((n) => !total.missing.includes(n))
@@ -91,7 +91,7 @@ function queue(d) {
       ...(s.parts.length === 1 && s.parts[0].name === "Buffer" && s.cents !== null ? [] : s.parts.map((p) =>
         sub(p.cents === null ? `${p.name}: unknown` : p.cents ? `${p.name}: ${money(p.cents)}` : `${p.name}: done`))),
       ...(s.note ? [sub(s.note, "sub amber")] : [])]))),
-    el("p", { className: "sub", style: "margin-bottom:0", textContent: "Your order, for reference. Change it on your Mac, in the Overview's Settings." })]);
+    el("p", { className: "sub", style: "margin-bottom:0", textContent: "Your order, for reference. Change it on your Mac, in Settings." })]);
 }
 
 function timeline(d) {
