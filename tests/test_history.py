@@ -25,6 +25,39 @@ def snapshots(conn):
         "SELECT date, kind, account_id, card_id, balance_cents, credit_limit_cents FROM balance_snapshots ORDER BY date, kind, id")]
 
 
+class TrendTests(unittest.TestCase):
+    """The Overview's debt line, from the same totals the history charts use."""
+
+    def total(self, *rows):
+        return [{"date": d, "balance_cents": c, "cards": cards, "loans": loans} for d, c, cards, loans in rows]
+
+    def test_change_is_last_minus_first(self):
+        t = history.trend(self.total((DAY1, 9000, 1, 1), (DAY2, 9500, 1, 1), (DAY3, 8200, 1, 1)))
+        self.assertEqual((t["since"], t["balance_cents"], t["change_cents"]), (DAY1, 8200, -800))
+        self.assertEqual([p["balance_cents"] for p in t["points"]], [9000, 9500, 8200])
+
+    def test_debt_going_up_is_positive(self):
+        self.assertEqual(history.trend(self.total((DAY1, 100, 1, 0), (DAY2, 350, 1, 0)))["change_cents"], 250)
+
+    def test_a_loan_first_read_later_is_not_new_debt(self):
+        t = history.trend(self.total((DAY1, 9000, 2, 0), (DAY2, 709000, 2, 1), (DAY3, 708000, 2, 1)))
+        self.assertEqual((t["since"], t["change_cents"], len(t["points"])), (DAY2, -1000, 2))
+
+    def test_one_reading_is_no_change_and_none_is_none(self):
+        self.assertEqual(history.trend(self.total((DAY1, 500, 1, 0)))["change_cents"], 0)
+        self.assertIsNone(history.trend([]))
+
+    def test_report_carries_the_trend(self):
+        conn = db.init_db(":memory:")
+        self.addCleanup(conn.close)
+        self.assertIsNone(history.report(conn, 90, TODAY)["trend"])
+        card = rewards.create_card(conn, "Fake Card")
+        for day, cents in ((DAY1, 40000), (DAY3, 25000)):
+            conn.execute("UPDATE cards SET balance_cents = ? WHERE id = ?", (cents, card))
+            history.record_card(conn, card, day)
+        self.assertEqual(history.report(conn, 90, TODAY)["trend"]["change_cents"], -15000)
+
+
 class RefreshTests(unittest.TestCase):
     def setUp(self):
         self.conn = db.init_db(":memory:")

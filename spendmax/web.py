@@ -32,7 +32,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 PAGES = {"/": "overview.html", "/spending": "spending.html", "/transactions": "transactions.html",
          "/categories": "categories.html", "/rules": "rules.html", "/cards": "cards.html",
          "/debt": "debt.html", "/forecast": "forecast.html",
-         "/rewards": "rewards.html", "/link": "link.html"}
+         "/rewards": "rewards.html", "/link": "link.html", "/settings": "settings.html"}
 
 # Pages may load only SpendMax's own files, and no site may embed them. Inline
 # scripts are refused, so text from a bank can't run as code. (Inline styles are

@@ -70,7 +70,10 @@ web UI on `127.0.0.1`.
   data. Anything missing a balance, limit or APR is named, never guessed. No
   bank reports a loan's APR here, so you type it. Unlinked cards are marked manual, and any balance
   over 14 days old is flagged. Loan APRs, the decision date and your payoff order are in
-  the Overview's Settings, on the Mac.
+  Settings, on the Mac.
+- **Settings:** targets, what counts as cash, loan APRs and the debt plan. Forms
+  here and on the Cards page save only when you press the button, and say whether
+  they have. The phone can change the targets.
 - **Balance history:** each refresh saves one balance per account and card per
   day, and the Cards and Debt pages chart the last 90 days: cards, loans and the two
   together. History starts the day you upgrade to schema v11 (for a loan, the

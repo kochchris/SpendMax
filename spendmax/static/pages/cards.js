@@ -1,5 +1,6 @@
 let accounts = [];
 let rewardCategories = [];
+let justSaved = null;  // the card to show "Saved" on after the list redraws
 
 function x(n) { return `${n / 100}x`; }
 function accountOptions(select, selected) {
@@ -49,30 +50,32 @@ function ruleForm(card) {
   return form;
 }
 
-// APR, limit, promo, balance and interest. Each saves when you leave the field.
-function detailsRow(card) {
-  const save = (body) => call(`/api/cards/${card.id}`, { method: "PATCH", body }, "Saved").catch(() => {});
-  const field = (label, key, value, props = {}) => {
-    const input = el("input", { className: "money", value, placeholder: "unknown", inputMode: "decimal", ...props });
-    input.onchange = () => save({ [key]: input.value });
-    return el("label", {}, [label, " ", input]);
-  };
+// APR, limit, promo, balance and interest, saved together by the button.
+function detailsForm(card) {
   const text = (cents) => cents === null ? "" : `${cents < 0 ? "-" : ""}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, "0")}`;
+  const input = (value, props = {}) => el("input", { className: "money", value, placeholder: "unknown", inputMode: "decimal", ...props });
   const interest = el("select", {}, [["auto", "Auto"], ["yes", "Yes"], ["no", "No"]].map(([value, textContent]) => el("option", { value, textContent })));
   interest.value = card.interest_override === null ? "auto" : card.interest_override ? "yes" : "no";
-  interest.onchange = () => save({ interest: interest.value });
-  const balance = card.account_id
-    ? el("span", { textContent: `Balance ${card.balance_cents === null ? "unknown" : `${money(card.balance_cents)} (checked ${shortDate(card.balance_date)})`}` })
-    : field("Balance $", "balance", text(card.balance_cents));
-  const promoFlag = el("input", { type: "checkbox", checked: Boolean(card.promo_excludes_purchases) });
-  promoFlag.onchange = () => save({ promo_excludes_purchases: promoFlag.checked });
-  return el("div", { className: "row" }, [balance,
-    field("Limit $", "credit_limit", text(card.credit_limit_cents)),
-    field("APR %", "apr", text(card.apr_x100), { style: "width:5rem" }),
-    field("0% promo ends", "promo_end_date", card.promo_end_date || "", { type: "date", className: "" }),
-    ...(card.promo_end_date || card.promo_excludes_purchases ? [el("label", { className: "row", title: "Tick this until you've checked the offer's terms: the card lookup then stops recommending it" }, [promoFlag, "Promo may not cover purchases"])] : []),
-    el("label", {}, ["Charging interest? ", interest]),
-    el("span", { className: card.accruing_interest ? "neg" : "muted", textContent: card.interest_reason })]);
+  const fields = {
+    ...(card.account_id ? {} : { balance: input(text(card.balance_cents)) }),
+    credit_limit: input(text(card.credit_limit_cents)), apr: input(text(card.apr_x100), { style: "width:5rem" }),
+    promo_end_date: input(card.promo_end_date || "", { type: "date", className: "" }), interest,
+    ...(card.promo_end_date || card.promo_excludes_purchases ? { promo_excludes_purchases: el("input", { type: "checkbox", checked: Boolean(card.promo_excludes_purchases) }) } : {}),
+  };
+  const label = (name, key) => el("label", {}, [name, " ", fields[key]]);
+  return saveForm(fields, [el("div", { className: "row" }, [
+    card.account_id ? el("span", { textContent: `Balance ${card.balance_cents === null ? "unknown" : `${money(card.balance_cents)} (checked ${shortDate(card.balance_date)})`}` }) : label("Balance $", "balance"),
+    label("Limit $", "credit_limit"), label("APR %", "apr"), label("0% promo ends", "promo_end_date"),
+    ...(fields.promo_excludes_purchases ? [el("label", { className: "row", title: "Tick this until you've checked the offer's terms: the card lookup then stops recommending it" }, [fields.promo_excludes_purchases, "Promo may not cover purchases"])] : []),
+    label("Charging interest?", "interest"),
+    el("span", { className: card.accruing_interest ? "neg" : "muted", textContent: card.interest_reason })])],
+  // Only what changed: sending the balance again would mark it as checked today.
+  async (changed) => {
+    await api(`/api/cards/${card.id}`, { method: "PATCH", body: changed });
+    justSaved = card.id;
+    load();  // the interest line and history can change too
+    return "Saved";
+  }, { label: "Save details" });
 }
 
 function confirmRow(card) {
@@ -96,12 +99,19 @@ function renderCard(card) {
     rm.onclick = () => call(`/api/reward-rules/${r.id}`, { method: "DELETE" }, "Rule removed").catch(() => {});
     rules.append(el("li", {}, [el("span", { textContent: ruleText(r) }), rm]));
   }
+  const details = detailsForm(card);
+  if (justSaved === card.id) {
+    const state = details.querySelector(".save-state");
+    state.textContent = "✓ Saved";
+    state.classList.add("pos");
+    justSaved = null;
+  }
   const meta = `${card.issuer ? card.issuer + " · " : ""}${card.cents_per_point_x100 / 100}¢ per point · annual fee ${money(card.annual_fee_cents)}`;
   return el("div", { className: "card" }, [
     el("div", { className: "row" }, [el("strong", { style: "font-size:1.1rem", textContent: card.name }), el("span", { className: "muted", textContent: meta }),
       el("span", { style: "flex:1" }), acct, del]),
     ...(card.to_confirm ? [confirmRow(card)] : []),
-    detailsRow(card),
+    details,
     rules,
     ruleForm(card),
   ]);

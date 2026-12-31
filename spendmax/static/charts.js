@@ -180,71 +180,135 @@ function signedTicks(min, max) {
   return Array.from({ length: to - from + 1 }, (_, i) => (from + i) * step);
 }
 
-// A running balance, one point per day, that can go below zero. It moves in steps
-// because nothing changes between bills. The lowest day is marked and named.
-function runningBalanceChart(points, low) {
-  const H = 240, TOP = 24, BOTTOM = 24, LEFT = 56, RIGHT = 12;
-  const plot = el("div", { className: "chart", style: `height:${H}px` });
-  const tip = el("div", { className: "tip", hidden: true });
+// Redraws when its width changes. draw(width) returns the SVG; the height is fixed up front.
+function responsive(height, draw, extra = []) {
+  const box = el("div", { className: "chart", style: `height:${height}px` });
+  let drawn = 0;
+  new ResizeObserver(() => requestAnimationFrame(() => {
+    const width = box.clientWidth;
+    if (width && width !== drawn) { drawn = width; box.replaceChildren(draw(width, box), ...extra); }
+  })).observe(box);
+  return box;
+}
 
-  function draw() {
-    const width = plot.clientWidth;
-    if (!width) return;
+// One tab stop for the whole chart: hover, touch or the arrow keys pick a point.
+function pickable(root, count, at, show) {
+  let now = -1;
+  const pick = (i) => { now = i; show(i); };
+  const move = (e) => pick(Math.max(0, Math.min(count - 1, at(e.clientX - root.getBoundingClientRect().left, e.clientY - root.getBoundingClientRect().top))));
+  root.setAttribute("tabindex", "0");
+  root.addEventListener("pointermove", move);
+  root.addEventListener("pointerdown", move);
+  root.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") pick(-1); });
+  root.addEventListener("focus", () => { if (now < 0 && root.matches(":focus-visible")) pick(0); });
+  root.addEventListener("blur", () => pick(-1));
+  root.addEventListener("keydown", (e) => {
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    if (step) { e.preventDefault(); pick(Math.max(0, Math.min(count - 1, now + step))); }
+    if (e.key === "Escape") pick(-1);
+  });
+}
+
+function placeTip(tip, x, width, lines) {
+  tip.replaceChildren(...lines);
+  tip.hidden = false;
+  tip.style.left = `${Math.max(0, Math.min(x - tip.offsetWidth / 2, width - tip.offsetWidth))}px`;
+}
+
+const linePath = (at) => `M${at.map((p) => p.map((n) => n.toFixed(1)).join(",")).join("L")}`;
+
+// --- the next 45 days, with the low point marked ---
+
+function forecastChart(points, low) {
+  const H = 232, TOP = 26, BOTTOM = 24, LEFT = 46, RIGHT = 10;
+  const tip = el("div", { className: "tip", hidden: true, role: "status" });
+  return responsive(H, (width) => {
     const cents = points.map((p) => p.balance_cents);
     const ticks = signedTicks(Math.min(0, ...cents) / 100, Math.max(0, ...cents) / 100);
     const min = ticks[0], max = ticks.at(-1), size = Math.max(Math.abs(min), max);
     const y = (c) => TOP + (H - TOP - BOTTOM) * (1 - (c / 100 - min) / (max - min));
-    const step = (width - LEFT - RIGHT) / points.length;
-    const x = (i) => LEFT + step * i;
-    const root = svg("svg", { height: H, viewBox: `0 0 ${width} ${H}`, role: "group", "aria-label": "Estimated cash by day" });
-    for (const t of ticks) {
-      root.append(svg("line", { x1: LEFT, x2: width, y1: y(t * 100), y2: y(t * 100), style: `stroke:var(${t ? "--grid" : "--axis"})` }),
-        svg("text", { x: LEFT - 8, y: y(t * 100) + 4, "text-anchor": "end" }, [t < 0 ? `-${axisLabel(-t, size)}` : axisLabel(t, size)]));
+    const x = (i) => LEFT + ((width - LEFT - RIGHT) * i) / (points.length - 1);
+    const root = svg("svg", { height: H, viewBox: `0 0 ${width} ${H}`, role: "img",
+      "aria-label": `Estimated cash for the next ${points.length - 1} days. Lowest: ${money(low.balance_cents)} on ${shortDate(low.date)}. Use the arrow keys to read each day.` });
+    for (const t of ticks) root.append(svg("line", { x1: LEFT, x2: width - RIGHT, y1: y(t * 100), y2: y(t * 100), style: `stroke:var(${t ? "--grid" : "--axis"})` }),
+      svg("text", { x: LEFT - 8, y: y(t * 100) + 4, "text-anchor": "end" }, [t < 0 ? `-${axisLabel(-t, size)}` : axisLabel(t, size)]));
+    const at = cents.map((c, i) => [x(i), y(c)]);
+    root.append(svg("path", { d: `${linePath(at)}V${y(0)}H${LEFT}Z`, class: "wash" }), svg("path", { d: linePath(at), class: "trend draw", pathLength: 1 }));
+    for (let i = 0; i < points.length; i += width > 520 ? 7 : 14) {
+      root.append(svg("text", { x: x(i), y: H - 6, "text-anchor": i ? "middle" : "start" }, [shortDate(points[i].date)]));
     }
-    root.append(svg("path", { d: `M${x(0)},${y(cents[0])}` + cents.map((c, i) => `V${y(c)}H${x(i + 1)}`).join(""),
-      style: "fill:none;stroke:var(--series-1);stroke-width:2;stroke-linejoin:round;pointer-events:none" }));
-    points.forEach((p, i) => {
-      const hit = svg("rect", { class: "band", x: x(i), y: TOP, width: step, height: H - TOP - BOTTOM, tabindex: 0, role: "img", "aria-label": `${shortDate(p.date)}: ${money(p.balance_cents)}` });
-      const show = () => {
-        tip.replaceChildren(el("div", { className: "muted", textContent: shortDate(p.date) }), el("b", { textContent: money(p.balance_cents) }));
-        tip.hidden = false;
-        tip.style.left = `${Math.max(0, Math.min(x(i) - tip.offsetWidth / 2, width - tip.offsetWidth))}px`;
-      };
-      for (const e of ["pointerenter", "focus"]) hit.addEventListener(e, show);
-      for (const e of ["pointerleave", "blur"]) hit.addEventListener(e, () => { tip.hidden = true; });
-      root.append(hit);
+    const l = points.findIndex((p) => p.date === low.date), cx = x(l), side = cx > width * .72 ? "end" : cx < width * .3 ? "start" : "middle";
+    root.append(svg("circle", { cx, cy: y(low.balance_cents), r: 6, class: "low" }),
+      svg("text", { x: cx, y: y(low.balance_cents) + (y(low.balance_cents) + 30 > H - BOTTOM ? -14 : 24), "text-anchor": side, class: "callout" }, [`Low ${money(low.balance_cents)} · ${shortDate(low.date)}`]));
+    const cross = svg("g");
+    root.append(cross);
+    pickable(root, points.length, (px) => Math.round(((px - LEFT) / (width - LEFT - RIGHT)) * (points.length - 1)), (i) => {
+      cross.replaceChildren();
+      if (i < 0) { tip.hidden = true; return; }
+      cross.append(svg("line", { x1: x(i), x2: x(i), y1: TOP, y2: H - BOTTOM, style: "stroke:var(--axis)" }), svg("circle", { cx: x(i), cy: y(cents[i]), r: 4.5, class: "dot" }));
+      placeTip(tip, x(i), width, [el("div", { className: "muted", textContent: shortDate(points[i].date) }), el("b", { textContent: money(cents[i]) })]);
     });
-    const at = points.findIndex((p) => p.date === low.date), cx = x(at + 0.5);
-    const side = cx > width * 0.7 ? "end" : cx < width * 0.3 ? "start" : "middle";
-    root.append(svg("circle", { cx, cy: y(low.balance_cents), r: 5, style: "fill:var(--critical);stroke:var(--surface);stroke-width:2;pointer-events:none" }),
-      svg("text", { x: cx, y: y(low.balance_cents) - 10, "text-anchor": side, style: "fill:var(--ink);font-weight:600;pointer-events:none;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round" }, [`Lowest: ${money(low.balance_cents)}, ${shortDate(low.date)}`]));
-    for (const [i, anchor] of [[0, "start"], [points.length - 1, "end"]]) {
-      root.append(svg("text", { x: i ? width - RIGHT : LEFT, y: H - 6, "text-anchor": anchor }, [shortDate(points[i].date)]));
-    }
-    tip.hidden = true;
-    plot.replaceChildren(root, tip);
-  }
-
-  let drawnWidth = 0;
-  new ResizeObserver(() => requestAnimationFrame(() => {
-    if (plot.clientWidth !== drawnWidth) { drawnWidth = plot.clientWidth; draw(); }
-  })).observe(plot);
-  return plot;
+    return root;
+  }, [tip]);
 }
 
-// Ranked horizontal bars, every value labelled. rows: [{name, cents}], largest first.
-function rankedBars(rows, limit = 7) {
-  const shown = rows.length > limit + 1 ? rows.slice(0, limit) : rows;
-  const rest = rows.slice(shown.length);
-  const all = rest.length ? [...shown, { name: `${rest.length} others`, cents: rest.reduce((n, r) => n + r.cents, 0) }] : shown;
-  const max = Math.max(...all.map((r) => r.cents));
-  const box = el("div", { className: "bars" });
-  for (const r of all) {
-    // 70% leaves room for the amount beside the longest bar.
-    box.append(el("span", { textContent: r.name }), el("div", { className: "bar" }, [
-      el("div", { className: "fill", style: `width:${(70 * r.cents) / max}%` }), el("span", { className: "amount", textContent: money(r.cents) })]));
-  }
-  return rest.length ? el("div", {}, [box, dataTable(["Category", "Spent"], rows.map((r) => [r.name, money(r.cents)]))]) : box;
+// --- a small trend with no axes; the number beside it says the rest ---
+
+function sparkline(points, label) {
+  const H = 44, values = points.map((p) => p.balance_cents), min = Math.min(...values), span = Math.max(...values) - min || 1;
+  const day = (p) => Date.parse(p.date) / 86400000, first = day(points[0]), days = day(points.at(-1)) - first || 1;
+  return responsive(H, (width) => {
+    const at = points.map((p) => [4 + ((width - 10) * (day(p) - first)) / days, 5 + (H - 10) * (1 - (p.balance_cents - min) / span)]);
+    const [x, y] = at.at(-1);
+    return svg("svg", { height: H, viewBox: `0 0 ${width} ${H}`, role: "img", "aria-label": label }, [
+      ...(at.length > 1 ? [svg("path", { d: `${linePath(at)}V${H}H4Z`, class: "wash" }), svg("path", { d: linePath(at), class: "trend draw", pathLength: 1 })] : []),
+      svg("circle", { cx: x, cy: y, r: 4, class: "dot" })]);
+  });
+}
+
+// --- spending: this month's bars, last month's total as a tick on each ---
+
+function spendingChart(rows, before, names) {
+  const LIMIT = 8, shown = rows.length > LIMIT + 1 ? rows.slice(0, LIMIT) : rows, rest = rows.slice(shown.length);
+  const old = before && new Map(before.map((c) => [c.name, c.cents]));
+  const sum = (list) => list.reduce((n, r) => n + r, 0);
+  const all = shown.map((r) => ({ ...r, was: old && (old.get(r.name) ?? 0) }));
+  if (rest.length) all.push({ name: `${rest.length} others`, cents: sum(rest.map((r) => r.cents)), was: old && sum(rest.map((r) => old.get(r.name) ?? 0)) });
+  const ROW = 32, TOP = 4, AXIS = 22, H = TOP + ROW * all.length + AXIS;
+  const tip = el("div", { className: "tip", hidden: true, role: "status" });
+  const plot = responsive(H, (width) => {
+    const LEFT = 112, RIGHT = 70, base = TOP + ROW * all.length;
+    const ticks = axisTicks(Math.max(...all.flatMap((r) => [r.cents, r.was ?? 0])) / 100), top = ticks.at(-1);
+    const x = (cents) => LEFT + ((width - LEFT - RIGHT) * cents) / 100 / top;
+    const root = svg("svg", { height: H, viewBox: `0 0 ${width} ${H}`, role: "img", "aria-label": `Spending by category, ${names[0]}. The biggest is ${all[0].name}, ${money(all[0].cents)}. Use the arrow keys to read each one, or show the table.` });
+    const every = width < 420 && ticks.length > 3 ? 2 : 1;
+    ticks.forEach((t, i) => {
+      if (i % every) return;
+      root.append(svg("line", { x1: x(t * 100), x2: x(t * 100), y1: TOP, y2: base, style: `stroke:var(${t ? "--grid" : "--axis"})` }),
+        svg("text", { x: x(t * 100), y: H - 5, "text-anchor": "middle" }, [axisLabel(t, top)]));
+    });
+    const bands = all.map((r, i) => {
+      const y = TOP + ROW * i, mid = y + ROW / 2, w = Math.max(2, x(r.cents) - LEFT), c = Math.min(4, w);
+      const band = svg("rect", { class: "row-band", x: 0, y, width, height: ROW, rx: 8 });
+      root.append(band, svg("text", { x: 4, y: mid + 4, class: "name" }, [r.name]),
+        svg("path", { class: "col", d: `M${LEFT},${mid - 7}h${w - c}q${c},0 ${c},${c}v${14 - 2 * c}q0,${c} ${-c},${c}h${c - w}Z` }),
+        svg("text", { x: width - 4, y: mid + 4, "text-anchor": "end", class: "amount" }, [money(r.cents)]));
+      if (r.was) root.append(svg("line", { class: "was", x1: x(r.was), x2: x(r.was), y1: mid - 11, y2: mid + 11 }));
+      return band;
+    });
+    pickable(root, all.length, (_, py) => Math.floor((py - TOP) / ROW), (i) => {
+      bands.forEach((b, n) => b.classList.toggle("on", n === i));
+      if (i < 0) { tip.hidden = true; return; }
+      const r = all[i], diff = r.cents - (r.was ?? 0);
+      placeTip(tip, width / 2, width, [el("div", { className: "muted", textContent: r.name }), el("div", {}, [el("b", { textContent: money(r.cents) }), ` ${names[0]}`]),
+        ...(old ? [el("div", {}, [el("b", { textContent: money(r.was) }), ` ${names[1]}, whole month`]), el("div", { className: "muted", textContent: diff ? `${money(Math.abs(diff))} ${diff > 0 ? "more" : "less"}` : "The same" })] : [])]);
+      tip.style.top = `${i < all.length / 2 ? TOP + ROW * (i + 1) + 4 : TOP + ROW * i - tip.offsetHeight - 4}px`;
+    });
+    return root;
+  }, [tip]);
+  return el("div", {}, [
+    ...(old ? [el("div", { className: "legend" }, [el("span", {}, [el("i", { className: "key-bar" }), names[0]]), el("span", {}, [el("i", { className: "key-was" }), `${names[1]}, whole month`])])] : []),
+    plot, dataTable(["Category", names[0], ...(old ? [names[1]] : [])], rows.map((r) => [r.name, money(r.cents), ...(old ? [money(old.get(r.name) ?? 0)] : [])]))]);
 }
 
 function meter(fraction, { over = false, label = "" } = {}) {

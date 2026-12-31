@@ -35,6 +35,18 @@ def record_card(conn: sqlite3.Connection, card_id: int, date: str) -> None:
     conn.execute(_RECORD_CARD, (date, card_id))
 
 
+def trend(total: list[dict]) -> dict | None:
+    """How total debt moved, for the Overview's trend line. It starts at the first day
+    that counts the same cards and loans as today: a loan whose first reading came in
+    halfway would otherwise look like new debt. None without a reading."""
+    if not total:
+        return None
+    counted = (total[-1]["cards"], total[-1]["loans"])
+    points = [{"date": p["date"], "balance_cents": p["balance_cents"]} for p in total if (p["cards"], p["loans"]) == counted]
+    return {"points": points, "since": points[0]["date"], "balance_cents": points[-1]["balance_cents"],
+            "change_cents": points[-1]["balance_cents"] - points[0]["balance_cents"]}
+
+
 def report(conn: sqlite3.Connection, days: int, today: dt.date | None = None) -> dict:
     """What you owe over the last `days` days: each card, each loan and the total.
 
@@ -88,5 +100,6 @@ def report(conn: sqlite3.Connection, days: int, today: dt.date | None = None) ->
         "cards": with_points("card"),
         "loans": with_points("loan"),
         "total": total,
+        "trend": trend(total),
         "not_counted": {"cards": missing("card"), "loans": missing("loan")},
     }

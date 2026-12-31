@@ -16,7 +16,7 @@ async function load() {
 function render(r) {
   const now = r.cash_flow.at(-1);
   const stat = (label, cents, note, cls = "") => el("div", { className: "stat" }, [
-    el("div", { className: "label", textContent: label }), el("div", { className: `value ${cls}`, textContent: money(cents) }),
+    el("div", { className: "label", textContent: label }), figure(cents, label, `value ${cls}`),
     el("div", { className: "note", textContent: note })]);
   document.getElementById("content").replaceChildren(
     ...(r.uncategorized.count ? [uncategorizedNotice(r.uncategorized, month)] : []),

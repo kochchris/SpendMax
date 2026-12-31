@@ -19,7 +19,7 @@ class WebTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_pages_served(self):
-        for path in ("/", "/transactions", "/categories", "/link", "/static/app.js"):
+        for path in ("/", "/transactions", "/categories", "/link", "/settings", "/static/app.js"):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 200)
         self.assertIn("cdn.plaid.com/link", self.client.get("/link").text)

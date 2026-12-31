@@ -1,4 +1,4 @@
-"""JSON API for the Debt page, which only reads. Its plan and loan APRs are edited in Overview's Settings."""
+"""JSON API for the Debt page, which only reads. Its plan and loan APRs are edited on the Settings page."""
 
 from __future__ import annotations
 

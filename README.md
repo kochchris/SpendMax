@@ -27,10 +27,13 @@ The Overview page shows:
   a $1,000 target.
 - **Bills:** what's due in the next 14 days, with what I must pay totaled apart
   from card balances I pay to avoid interest.
-- **Spending:** this month's total for each category.
+- **Spending:** this month's total for each category, with last month marked.
+- **Cash ahead:** the next 45 days as a line, with the lowest day marked.
+- **Total debt:** where it stands, and how it moved over 90 days.
 
 It also shows how long ago the banks last synced, and warns when that is over a
-day or a sync failed. Both targets can be edited. Other pages handle transactions, categories,
+day or a sync failed. Targets are on the Settings page, and nothing
+there saves until you press Save. Other pages handle transactions, categories,
 merchant rules, which credit card earns the most on a purchase, and total debt
 with utilization, interest and 0% offer deadlines.
 
@@ -155,7 +158,7 @@ python -m spendmax                 # open http://127.0.0.1:8000
 ```
 
 If sync reports `NOT_READY`, wait a minute and run it again. On the Overview,
-click **Create default categories**, then use **Settings** to choose which
+click **Create default categories**, then open **Settings** to choose which
 accounts count as cash and which is the buffer. The page shows a **SANDBOX**
 badge.
 

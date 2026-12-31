@@ -109,7 +109,7 @@ async function loadReport() {
       return;
     }
     const stat = (label, cents, cls = "") => el("div", { className: "stat" }, [
-      el("div", { className: "label", textContent: label }), el("div", { className: `value ${cls}`, textContent: money(cents) })]);
+      el("div", { className: "label", textContent: label }), figure(cents, label, `value ${cls}`)]);
     box.append(el("div", { className: "stats" }, [
       stat("Spending", r.spend_cents), stat("Rewards earned", r.earned_cents, "pos"),
       stat("Best possible", r.optimal_cents), stat("Left on the table", r.missed_cents, r.missed_cents ? "neg" : "muted"),

@@ -2,7 +2,7 @@ let month = currentMonthParam();
 let loadId = 0;  // only the newest load may draw
 let cards = [];
 let shown = false;
-const open = { bills: false, choices: false, debt: false, taxes: false, taxPayments: false };  // which editors stay open when the page redraws
+const open = { bills: false, taxes: false, taxPayments: false };  // which editors stay open when the page redraws
 const content = document.getElementById("content");
 
 async function load() {
@@ -10,11 +10,14 @@ async function load() {
   setMonthParam(month);
   content.classList.add("busy");
   try {
-    const [o, cats, items, c] = await Promise.all([api(`/api/overview/${month}`), api("/api/categories"), api("/api/items"), api("/api/cards")]);
+    // The charts are extras: if one doesn't load, the rest of the page still shows.
+    const extra = (path) => api(path).catch(() => null);
+    const [o, cats, items, c, forecast, history, before] = await Promise.all([api(`/api/overview/${month}`), api("/api/categories"), api("/api/items"), api("/api/cards"),
+      extra("/api/forecast"), extra("/api/history?days=90"), extra(`/api/overview/${shiftMonth(month, -1)}`)]);
     if (id !== loadId) return;
     cards = c.cards;
     document.getElementById("setup").replaceChildren(...setupNotices(cats.categories, items.items, load), ...syncProblemNotices(items.items));
-    render(o);
+    render(o, { forecast, history, before });
     if (!shown && location.hash === "#bills") document.getElementById("bills").scrollIntoView();  // it wasn't there when the page opened
     shown = true;
   } catch (e) { if (id === loadId) toast(e.message, true); }
@@ -43,18 +46,18 @@ function editor(key, title, children) {
   return box;
 }
 
-function render(o) {
+function render(o, { forecast, history, before }) {
   content.replaceChildren(
+    el("div", { className: "lead" }, [heroCard(o), forecastCard(forecast)]),  // first, so it's there on a phone without scrolling
     ...(o.uncategorized.count ? [uncategorizedNotice(o.uncategorized, month)] : []),
-    heroCard(o),
-    el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery)]),
+    el("div", { className: "stats" }, [cashTile(o.cash), bufferTile(o.buffer), deliveryTile(o.delivery), debtTile(history)]),
     el("div", { className: "grid" }, [
       el("div", {}, [dueCard(o)]),
       el("div", {}, [card("Spending by category",
-        [o.categories.length ? rankedBars(o.categories) : empty("No categorized spending this month."),
+        [o.categories.length ? spendingChart(o.categories, before?.categories, [shortMonth(month), shortMonth(shiftMonth(month, -1))]) : empty("No categorized spending this month."),
           el("p", { style: "margin-bottom:0" }, [el("a", { href: `/spending?month=${month}`, textContent: "Compare with last month →" })])],
         [monthSwitcher(month, (m) => { month = m; load(); })]),
-      taxCard(o.taxes), card("Settings", [targetsEditor(o), el("div", { className: "mac-only" }, [choicesEditor(o.choices, o.taxes.vault), debtPlanEditor(o.debt_plan, o.loans)])])]),
+      taxCard(o.taxes)]),
     ]),
   );
 }
@@ -67,12 +70,22 @@ function heroCard(o) {
   let why = `${money(o.cash.cents ?? 0)} cash − ${money(must_pay_cents)} in must-pay bills${o.due.bills.some((b) => b.payment) ? " not yet paid" : ""}`;
   if (cents === null) why = o.cash.accounts.length ? "Sync to get your cash balance" : "Choose which accounts count as cash under Settings";
   else if (!o.bills.length) why = "This is all your cash: no bills are listed yet";
+  const label = el("div", { className: "label", textContent: `Safe to spend for the next ${days} days` });
+  if (cents === null || !o.bills.length) {
+    return el("section", { className: "card hero" }, [el("div", {}, [label,
+      cents === null ? el("div", { className: "value", textContent: "—" }) : figure(cents, "safe", `value ${cents > 0 ? "pos" : ""}`),
+      el("div", { className: "muted", textContent: why })])]);
+  }
+  const line = (name, amount, className = "") => el("div", { className }, [el("dt", { textContent: name }), el("dd", { textContent: money(amount) })]);
+  const cash = o.cash.cents;
   return el("section", { className: "card hero" }, [
-    el("div", { className: "label", textContent: `Safe to spend for the next ${days} days` }),
-    el("div", { className: `value ${cents > 0 ? "pos" : cents < 0 ? "neg" : ""}`, textContent: cents === null ? "—" : money(cents) }),
-    el("div", { className: "muted", textContent: why }),
-    ...(cents !== null && past_due_cents ? [el("div", { className: "neg", textContent: `− ${money(past_due_cents)} past due and not marked paid: ${[...new Set(past_due.map((b) => b.name))].join(", ")}` })] : []),
-    ...(cents !== null && balances_cents ? [el("div", { className: "sub", textContent: `Not subtracted: ${money(balances_cents)} in card balances` })] : [])]);
+    el("div", {}, [label, figure(cents, "safe", `value ${cents > 0 ? "pos" : cents < 0 ? "neg" : ""}`),
+      ...(cash > 0 ? [meter(Math.max(cents, 0) / cash, { label: `${money(Math.max(cents, 0))} of ${money(cash)} cash is safe to spend` })] : [])]),
+    el("div", {}, [el("dl", { className: "sums" }, [line("Cash", cash),
+      line(`Must-pay bills${o.due.bills.some((b) => b.payment) ? " not yet paid" : ""}`, -must_pay_cents),
+      ...(past_due_cents ? [line(`Past due, not marked paid: ${[...new Set(past_due.map((b) => b.name))].join(", ")}`, -past_due_cents, "neg")] : []),
+      line("Safe to spend", cents, "result")]),
+      ...(balances_cents ? [sub(`Not subtracted: ${money(balances_cents)} in card balances`)] : [])])]);
 }
 
 // --- cash, buffer, delivery ---
@@ -80,7 +93,7 @@ function heroCard(o) {
 function tile(label, cents, children) {
   return el("div", { className: "stat" }, [
     el("div", { className: "label", textContent: label }),
-    el("div", { className: `value ${cents < 0 ? "neg" : ""}`, textContent: cents === null ? "—" : money(cents) }),
+    cents === null ? el("div", { className: "value", textContent: "—" }) : figure(cents, label, `value ${cents < 0 ? "neg" : ""}`),
     ...children]);
 }
 
@@ -90,19 +103,6 @@ function balanceNote(b) {
   if (!b.accounts.length) return "Choose accounts under Settings";
   if (b.cents === null) return `${b.accounts.join(" + ")}: sync to get the balance`;
   return `${b.accounts.join(" + ")} · as of ${shortDate(b.as_of)}`;
-}
-
-function targetInput(key, label, cents) {
-  const input = el("input", { className: "money", style: "width:5.5rem", inputMode: "decimal", value: moneyInput(cents) });
-  input.setAttribute("aria-label", `${label} in dollars`);
-  input.onchange = () => save(`/api/targets/${key}`, "PUT", { amount: input.value });
-  return el("label", { className: "row", style: "margin-bottom:.5rem" }, [el("span", { className: "grow", textContent: label }), "$", input]);
-}
-
-function targetsEditor(o) {
-  return el("div", {}, [
-    targetInput("buffer_target_cents", "Buffer target", o.buffer.target_cents),
-    targetInput("delivery_target_cents", "Weekly delivery target", o.delivery.target_cents)]);
 }
 
 // A bar with its percentage, then "$120.00 to go of $500.00" or "Target met".
@@ -129,6 +129,28 @@ function deliveryTile(d) {
     note(d.cents === null ? "Choose the delivery category under Settings" : `${shortDate(d.start)} – ${shortDate(d.end)} · ${days}, counting today`)]);
 }
 
+// --- cash ahead, and total debt ---
+
+function forecastCard(f) {
+  const link = el("a", { href: "/forecast", textContent: "Details →" });
+  if (!f?.points.length) return card(f ? `Cash, next ${f.days} days` : "Cash forecast", [empty(f ? "Sync to get your cash balance." : "The forecast didn't load.")], [link]);
+  const income = f.income_cents ? `${money(f.income_cents)} expected income` : "no income included";
+  return card(`Cash, next ${f.days} days`, [forecastChart(f.points, f.low),
+    sub(`Estimate: ${money(f.bills_cents)} in bills, ${income}. Everyday spending isn't in it.`)], [link]);
+}
+
+function debtTile(h) {
+  const t = h?.trend;
+  if (!t) return tile("Total debt", null, [note(h ? "No balances saved yet" : "The debt history didn't load")]);
+  const change = t.change_cents, first = t.points[0].balance_cents;
+  const text = t.points.length < 2 ? `First reading ${shortDate(t.since)}`
+    : change ? `${change < 0 ? "↓ Down" : "↑ Up"} ${money(Math.abs(change))} since ${shortDate(t.since)}` : `No change since ${shortDate(t.since)}`;
+  const box = tile("Total debt", t.balance_cents, [sparkline(t.points, `Total debt went from ${money(first)} to ${money(t.balance_cents)}`),
+    el("div", { className: `note ${change < 0 ? "pos" : change > 0 ? "neg" : ""}`, textContent: text })]);
+  box.classList.add("debt");
+  return box;
+}
+
 // --- bills ---
 
 const PAYMENT_TYPES = { minimum: "Minimum", statement: "Statement balance", adjusted: "Adjusted balance", fixed: "Fixed" };
@@ -137,7 +159,7 @@ const PAYMENT_TYPES = { minimum: "Minimum", statement: "Statement balance", adju
 function dueSplit(d) {
   const line = (label, cents) => el("div", { className: "row", style: "justify-content:space-between" }, [
     el("span", { textContent: label }), el("strong", { textContent: money(cents) })]);
-  return el("div", { style: "margin-top:.75rem" }, [
+  return el("div", { className: "totals" }, [
     line("Minimums and fixed due", d.must_pay_cents), line("Statement and adjusted balances", d.balances_cents),
     ...(d.balances_cents ? [el("div", { className: "sub", textContent: "Paying these avoids interest. Each card still has its own minimum due, which isn't in the first line." })] : [])]);
 }
@@ -161,30 +183,32 @@ function paymentLines(b) {
     const text = status === "confirm" ? `Paid, confirm amount: ${money(amount_cents)} on ${shortDate(paid_date)} · ${money(Math.max(0, b.amount_cents - amount_cents))} left`
       : source === "matched" ? `Paid ${shortDate(paid_date)} · ${money(amount_cents)}` : `Marked paid ${shortDate(paid_date)}`;
     return [el("div", { className: status === "confirm" ? "sub amber" : "sub pos", textContent: text }),
-      el("div", { className: "row actions" }, [...(status === "confirm" ? [small("Amount is right", () => setPaid(b, b.payment.transaction_id))] : []),
-        small("Not paid", () => save(`/api/bills/${b.id}/paid/${b.due}`, "DELETE"))])];
+      ...(status === "confirm" ? [el("div", { className: "row actions" }, [small("Amount is right", () => setPaid(b, b.payment.transaction_id))])] : [])];
   }
   const why = (p) => p.reversed ? ", but it was returned" : p.pending ? ", still pending" : "";
   return [...b.possible.map((p) => el("div", { className: "row actions" }, [
     el("span", { className: "sub amber", textContent: `Possible payment: ${money(p.amount_cents)} on ${shortDate(p.date)}${why(p)}` }),
-    small("This paid it", () => setPaid(b, p.transaction_id))])),
-    el("div", { className: "row actions" }, [small("Mark paid", () => setPaid(b))])];
+    small("This paid it", () => setPaid(b, p.transaction_id))]))];
 }
 
 function dueRow(b, today) {
   const paid = b.payment?.status === "paid";
   const name = el(paid ? "s" : "span", { textContent: b.name });
+  const [month, dom] = shortDate(b.due).split(" ");
+  const action = b.payment ? small("Not paid", () => save(`/api/bills/${b.id}/paid/${b.due}`, "DELETE")) : small("Mark paid", () => setPaid(b));
+  action.setAttribute("aria-label", `${action.textContent}: ${b.name}`);
   return el("tr", {}, [
-    el("td", { className: "nowrap muted", textContent: b.due === today ? "Today" : shortDate(b.due) }),
-    el("td", {}, [el("div", {}, [name, " ", el("span", { className: "tag", textContent: PAYMENT_TYPES[b.payment_type] })]),
+    el("td", { className: "date" }, b.due === today ? [el("b", { textContent: "Today" })] : [el("span", { textContent: `${month} ` }), el("b", { textContent: dom })]),
+    el("td", { className: "what" }, [el("div", {}, [name, " ", el("span", { className: "tag", textContent: PAYMENT_TYPES[b.payment_type] })]),
       ...(b.card_name ? [el("div", { className: "sub", textContent: `Card: ${b.card_name}` })] : []), ...(paid ? [] : amountSource(b)), ...paymentLines(b)]),
-    el("td", { className: "num" }, [el(paid ? "s" : "span", { textContent: money(b.amount_cents) })])]);
+    el("td", { className: "num" }, [el(paid ? "s" : "span", { textContent: money(b.amount_cents) })]),
+    el("td", { className: "do" }, [action])]);
 }
 
 function dueCard(o) {
   const { bills, past_due, past_due_cents, total_cents, days } = o.due;
   const group = (title, rows, cents) => rows.length ? [
-    el("div", { className: "row", style: "margin-top:.75rem" }, [el("strong", { className: "grow", textContent: title }), ...(cents === null ? [] : [el("span", { textContent: money(cents) })])]),
+    el("div", { className: "row group-title" }, [el("strong", { className: "grow", textContent: title }), ...(cents === null ? [] : [el("span", { textContent: money(cents) })])]),
     el("table", { className: "compact due" }, [el("tbody", {}, rows.map((b) => dueRow(b, o.today)))])] : [];
   const unpaid = bills.filter((b) => !b.payment);
   const sum = (rows) => rows.reduce((n, b) => n + b.amount_cents, 0);
@@ -310,60 +334,6 @@ function taxCard(t) {
       el("tbody", {}, y.weeks.map((w) => el("tr", {}, [el("td", { textContent: shortDate(w.start) }),
         el("td", { className: "num", textContent: money(w.income_cents) }), el("td", { className: "num", textContent: money(w.owed_cents) })])))])))] : []),
   ]);
-}
-
-// --- which accounts and category count ---
-
-function choicesEditor(c, vault) {
-  const boxes = c.accounts.map((a) => el("input", { type: "checkbox", value: String(a.id), checked: a.counts_as_cash }));
-  const label = (a) => `${a.name} (${a.institution_name || "bank"})`;
-  const pick = (rows, chosen, text) => {
-    const sel = el("select", {}, [el("option", { value: "", textContent: "Not chosen" }), ...rows.map((r) => el("option", { value: String(r.id), textContent: text(r) }))]);
-    sel.value = String(rows.find(chosen)?.id ?? "");
-    return sel;
-  };
-  const buffer = pick(c.accounts, (a) => a.is_buffer, label);
-  const taxVault = pick(c.accounts, (a) => a.id === vault?.id, label);
-  const delivery = pick(c.income_categories, (r) => r.is_delivery, (r) => r.name);
-  const form = el("form", {}, [
-    el("p", { textContent: "Accounts that count as cash" }),
-    ...c.accounts.map((a, i) => el("label", { className: "row" }, [boxes[i], label(a)])),
-    el("p", {}, [el("label", { className: "row" }, ["Buffer account", buffer])]),
-    el("p", {}, [el("label", { className: "row" }, ["Tax vault", taxVault])]),
-    el("p", {}, [el("label", { className: "row" }, ["Delivery income category", delivery])]),
-    el("button", { className: "primary", textContent: "Save" }),
-  ]);
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    save("/api/overview-choices", "PUT", { cash_account_ids: boxes.filter((b) => b.checked).map((b) => Number(b.value)),
-      buffer_account_id: buffer.value ? Number(buffer.value) : null, delivery_category_id: delivery.value ? Number(delivery.value) : null,
-      tax_vault_account_id: taxVault.value ? Number(taxVault.value) : null });
-  };
-  return editor("choices", "What counts as cash, buffer, tax vault and delivery income", [form]);
-}
-
-// --- what the Debt page counts down to, and its payoff order ---
-
-function loanAprInput(loan) {
-  const input = el("input", { className: "money", style: "width:5.5rem", inputMode: "decimal", placeholder: "unknown",
-    value: loan.apr_x100 === null ? "" : String(loan.apr_x100 / 100) });
-  input.onchange = () => save(`/api/loans/${loan.id}/apr`, "PUT", { apr: input.value });
-  return el("label", { className: "row", style: "margin-top:.5rem" }, [el("span", { className: "grow", textContent: `${loan.name} APR` }), input, "%"]);
-}
-
-function debtPlanEditor(plan, loans) {
-  const date = el("input", { type: "date", value: plan.decision_date, required: true });
-  const steps = el("textarea", { value: plan.payoff_queue, rows: 5, maxLength: 1000, required: true, style: "width:100%" });
-  const form = el("form", {}, [
-    el("p", {}, [el("label", { className: "row" }, ["Refinance decision date", date])]),
-    el("label", {}, ["Payoff order, one step per line", steps]),
-    el("p", { className: "sub", textContent: "Use: buffer · under 89%: Card A, Card B · a card's name, to pay it off · highest APR" }),
-    el("button", { className: "primary", textContent: "Save" })]);
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    save("/api/debt-plan", "PUT", { decision_date: date.value, payoff_queue: steps.value });
-  };
-  return editor("debt", "Debt page: loan APR, decision date and payoff order", [...loans.map(loanAprInput), form]);
 }
 
 document.getElementById("sync").addEventListener("click", async (e) => { await syncNow(e.target); load(); });
