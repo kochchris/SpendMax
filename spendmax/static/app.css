@@ -271,14 +271,13 @@ nav a.active { background: var(--accent-wash); color: var(--ink); font-weight: 6
 nav a.active svg { stroke: var(--accent); }
 @media (min-width: 46.01rem) {
   nav .brand { display: flex; align-items: center; gap: .6rem; font-size: 1.1rem; padding-bottom: 1.1rem; }
-  .due td, .compact.due td { padding: .5rem .25rem; }
 }
 nav .brand::before { content: ""; width: 1.5rem; height: 1.5rem; border-radius: 8px; background: linear-gradient(140deg, #34d3bd, #0b6b61); }
 .card, .panel, .stat { border: 0; border-radius: 18px; box-shadow: var(--shadow); }
-.card { padding: 1.15rem 1.3rem; margin-bottom: 1rem; }
-.stat { transition: transform .18s, box-shadow .18s; padding: 1rem 1.15rem; }
-.stats { gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); margin-bottom: 1rem; }
-.grid { gap: 0 1rem; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+.card { padding: 1.35rem 1.5rem; margin-bottom: 1.25rem; }
+.stat { padding: 1.2rem 1.35rem; transition: transform .18s, box-shadow .18s; }
+.stats { gap: 1.25rem; margin-bottom: 1.25rem; }
+.grid { gap: 0 1.25rem; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
 .stat .label, .hero .label { font-size: .85rem; font-weight: 500; }
 .stat .value, .stat-line .value { font-size: 1.75rem; font-weight: 640; letter-spacing: -.03em; }
 .stat .note { font-size: .8rem; }
@@ -330,8 +329,8 @@ summary:hover { color: var(--ink); }
 @media (max-width: 46rem) {
   nav { background: var(--surface); box-shadow: 0 -8px 24px -12px rgba(0,0,0,.5); border-top: 0; }
   nav .tab.active { background: none; color: var(--accent); }
-  .card { margin-bottom: .9rem; padding: 1.1rem 1rem; }
-  .stats { gap: .75rem; margin-bottom: .9rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card { padding: 1.15rem; margin-bottom: .9rem; }
+  .stats { gap: .9rem; margin-bottom: .9rem; }
   .hero { padding: 1.35rem 1.2rem; }
   .hero .value { font-size: clamp(2.8rem, 14.5vw, 3.6rem); }
   .due tr { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; column-gap: .5rem; align-items: start; padding: .55rem 0;
@@ -343,14 +342,6 @@ summary:hover { color: var(--ink); }
   .due td.num { width: auto; }
   .due td.do { grid-column: 3; width: auto; padding: .35rem 0 0; }
   summary { min-height: 2.75rem; display: list-item; padding: .75rem 0; }
-  .panel :is(th, td) { padding-inline: .45rem; }
-  .panel :is(th, td):first-child { padding-left: .8rem; }
-  .panel :is(th, td):last-child { padding-right: .8rem; }
-  .stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .stat { padding: .9rem; border-radius: 16px; }
-  .stat .value { font-size: 1.4rem; }
-  .stat .note { font-size: .75rem; }
-  .lead { gap: .9rem; margin-bottom: .9rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before { animation: none !important; transition: none !important; }
@@ -360,7 +351,11 @@ summary:hover { color: var(--ink); }
 }
 
 /* dashboards and charts */
+.card { padding: 1.15rem 1.3rem; margin-bottom: 1rem; }
+.stats { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.stat { padding: 1rem 1.15rem; }
 .stat .value { font-size: 1.6rem; }
+.grid { gap: 0 1rem; }
 .lead { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1rem; margin-bottom: 1rem; }
 .lead > .card { margin: 0; }
 .lead .hero { display: grid; gap: 1rem; align-content: space-between; }
@@ -395,8 +390,23 @@ summary:hover { color: var(--ink); }
 .debt .chart { margin: .25rem 0 .35rem; }
 .stat .note.pos { color: var(--good); }
 .stat .note.neg { color: var(--bad); }
+@media (min-width: 46.01rem) {
+  .due td, .compact.due td { padding: .5rem .25rem; }
+}
 @media (max-width: 75rem) {
   .lead { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 46rem) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  .panel :is(th, td) { padding-inline: .45rem; }
+  .panel :is(th, td):first-child { padding-left: .8rem; }
+  .panel :is(th, td):last-child { padding-right: .8rem; }
+  .stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .stat { padding: .9rem; border-radius: 16px; }
+  .stat .value { font-size: 1.4rem; }
+  .stat .note { font-size: .75rem; }
+  .lead { gap: .9rem; margin-bottom: .9rem; }
+  .card { padding: 1.1rem 1rem; }
 }
 @media (max-width: 60rem) {
   .grid { grid-template-columns: minmax(0, 1fr); }

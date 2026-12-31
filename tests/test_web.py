@@ -88,7 +88,12 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get(path).status_code, 200, path)
         self.assertIn("javascript", self.client.get("/sw.js").headers["content-type"])
         for path in PAGES:
-            self.assertIn('rel="manifest"', self.client.get(path).text, path)
+            page = self.client.get(path).text
+            for link in ('rel="manifest"', 'rel="apple-touch-icon" href="/static/icon-180.png"', 'href="/static/icon.svg"', 'href="/static/favicon-32.png"'):
+                self.assertIn(link, page, path)
+        for path, kind in (("icon.svg", "image/svg+xml"), ("favicon-32.png", "image/png")):
+            res = self.client.get(f"/static/{path}")
+            self.assertEqual((res.status_code, res.headers["content-type"]), (200, kind), path)
 
     def test_only_the_message_page_is_saved_offline(self):
         script = self.client.get("/sw.js").text
